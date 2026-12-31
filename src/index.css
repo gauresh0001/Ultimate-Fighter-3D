@@ -1,0 +1,190 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Chakra Petch", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #090b10;
+    color: #f8fafc;
+    font-family: var(--font-sans);
+    touch-action: none;
+    overscroll-behavior: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Brushed metallic bevel buttons for fighting-game console feel */
+.metal-btn {
+  background: linear-gradient(180deg, #272d3d 0%, #161a24 55%, #11141c 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 6px 18px rgba(0, 0, 0, 0.45);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 140ms ease,
+    background 140ms ease;
+}
+
+.metal-btn:hover:not(:disabled) {
+  border-color: rgba(245, 158, 11, 0.65);
+  background: linear-gradient(180deg, #32394d 0%, #1d2230 55%, #141822 100%);
+  transform: translateX(4px);
+}
+
+.metal-btn:active:not(:disabled) {
+  transform: scale(0.985) translateX(2px);
+}
+
+.metal-btn-primary {
+  background: linear-gradient(180deg, #e11d48 0%, #b91c3a 60%, #991b33 100%);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 22px rgba(225, 29, 72, 0.35);
+}
+
+.metal-btn-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #f43f5e 0%, #cc1f42 60%, #aa1c37 100%);
+  border-color: rgba(255, 255, 255, 0.42);
+}
+
+.skew-plate {
+  transform: skewX(-10deg);
+}
+
+.unskew {
+  transform: skewX(10deg);
+}
+
+.touch-btn {
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.touch-btn:active {
+  transform: scale(0.92);
+}
+
+/* Gauresh Games cinematic metallic text & light sweep */
+.studio-metal-text {
+  background: linear-gradient(
+    110deg,
+    #94a3b8 0%,
+    #f8fafc 28%,
+    #fbbf24 48%,
+    #ffffff 54%,
+    #94a3b8 76%,
+    #cbd5e1 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 18px rgba(251, 191, 36, 0.22));
+}
+
+.studio-light-sweep {
+  animation: ufLightSweep 1.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.logo-steel-text {
+  background: linear-gradient(
+    180deg,
+    #f8fafc 0%,
+    #cbd5e1 38%,
+    #475569 52%,
+    #e2e8f0 74%,
+    #94a3b8 100%
+  );
+  background-size: 100% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.92))
+    drop-shadow(0 2px 0 rgba(225, 29, 72, 0.55));
+}
+
+.logo-red-text {
+  background: linear-gradient(180deg, #fda4af 0%, #f43f5e 42%, #9f1239 88%, #4c0519 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 8px 24px rgba(225, 29, 72, 0.48));
+}
+
+.logo-sweep-bar {
+  background: linear-gradient(
+    105deg,
+    transparent 35%,
+    rgba(255, 255, 255, 0.45) 50%,
+    transparent 65%
+  );
+  animation: ufBarSweep 1.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.studio-spark {
+  animation: ufSparkRise var(--spark-dur, 2.4s) ease-out infinite;
+  animation-delay: var(--spark-delay, 0s);
+}
+
+@keyframes ufLightSweep {
+  0% {
+    background-position: 140% 0;
+  }
+  100% {
+    background-position: -60% 0;
+  }
+}
+
+@keyframes ufBarSweep {
+  0% {
+    transform: translateX(-120%) skewX(-20deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(140%) skewX(-20deg);
+    opacity: 0;
+  }
+}
+
+@keyframes ufSparkRise {
+  0% {
+    transform: translateY(0) scale(1);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateY(-90px) translateX(var(--spark-drift, 14px)) scale(0.25);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-light-sweep,
+  .logo-sweep-bar,
+  .studio-spark {
+    animation: none;
+  }
+}
+

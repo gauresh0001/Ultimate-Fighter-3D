@@ -1,0 +1,6 @@
+{
+  "name": "Ultimate Fighter 3D",
+  "description": "Original Tekken-inspired 3D martial arts fighting game in permanent landscape with four procedural 3D fighters, two arenas, practice mode, AI difficulty levels, room multiplayer, touch controls, and Android Kotlin project blueprint.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
