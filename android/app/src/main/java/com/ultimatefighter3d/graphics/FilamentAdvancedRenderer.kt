@@ -27,8 +27,8 @@ class FilamentAdvancedRenderer(
      */
     fun applyConfig(config: GraphicsConfig, isTempleArena: Boolean) {
         // 1. Soft Shadows (Filament View.ShadowType.PCF)
-        view.shadowType = View.ShadowType.PCF
-        view.isShadowingEnabled = config.shadowQuality != QualityTier.OFF
+        view.setShadowType(View.ShadowType.PCF)
+        view.setShadowingEnabled(config.shadowQuality != QualityTier.OFF)
 
         // 2. Ambient Occlusion (SSAO)
         view.ambientOcclusionOptions = view.ambientOcclusionOptions.apply {
