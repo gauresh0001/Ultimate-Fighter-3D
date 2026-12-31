@@ -12,7 +12,7 @@
 ![React](https://img.shields.io/badge/Web-React%2019%20%2B%20Three.js-0f172a?style=flat-square&logo=react&logoColor=61DAFB)
 ![Kotlin](https://img.shields.io/badge/Android-Kotlin%20%2B%20Compose%20%2B%20Filament-0f172a?style=flat-square&logo=kotlin&logoColor=7F52FF)
 ![Orientation](https://img.shields.io/badge/Orientation-Landscape%20Locked-b91c1c?style=flat-square)
-![APK Workflow](https://img.shields.io/badge/CI-GitHub%20Actions%20APK-e6a01e?style=flat-square&logo=githubactions&logoColor=white)
+[![Build Android APK](https://github.com/gauresh0001/Ultimate-Fighter-3D/actions/workflows/build-android-apk.yml/badge.svg)](https://github.com/gauresh0001/Ultimate-Fighter-3D/actions/workflows/build-android-apk.yml)
 
 </div>
 
@@ -89,13 +89,17 @@
 
 ### Run Locally
 ```bash
-# 1. Install dependencies
+# 1. Clone the repository
+git clone https://github.com/gauresh0001/Ultimate-Fighter-3D.git
+cd Ultimate-Fighter-3D
+
+# 2. Install dependencies
 npm install
 
-# 2. Optional: configure environment variables
+# 3. Optional: configure environment variables
 cp .env.example .env
 
-# 3. Start Express + WebSocket + Vite dev server on http://localhost:3000
+# 4. Start Express + WebSocket + Vite dev server on http://localhost:3000
 npm run dev
 ```
 
@@ -112,8 +116,8 @@ npm run build   # Production Vite build
 The complete Gradle-ready native Android project lives in [`android/`](./android) and uses **Kotlin**, **Jetpack Compose**, and **Google Filament 1.52.0**.
 
 ### Option 1 — Automatic Cloud Build (GitHub Actions)
-1. Push this repository to GitHub.
-2. Open the **Actions** tab and run **Build Android APK** *(also triggers automatically on pushes to `android/**` on `main`/`master`)*.
+1. Push this repository to [`gauresh0001/Ultimate-Fighter-3D`](https://github.com/gauresh0001/Ultimate-Fighter-3D).
+2. Open the [**Actions** tab](https://github.com/gauresh0001/Ultimate-Fighter-3D/actions) and run **Build Android APK** *(also triggers automatically on pushes to `android/**` on `main`/`master`)*.
 3. Download the compiled **`UltimateFighter3D-debug-apk`** artifact (`app-debug.apk`).
 
 ### Option 2 — Local Build (Android Studio)
