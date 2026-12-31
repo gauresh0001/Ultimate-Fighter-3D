@@ -22,6 +22,8 @@ export const ANDROID_BLUEPRINT_FILES: AndroidSourceFile[] = [
     <application
         android:allowBackup="true"
         android:label="Ultimate Fighter 3D"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.UltimateFighter3D">
 
@@ -38,6 +40,65 @@ export const ANDROID_BLUEPRINT_FILES: AndroidSourceFile[] = [
         </activity>
     </application>
 </manifest>`,
+  },
+  {
+    path: 'app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml',
+    language: 'xml',
+    description: 'Android API 26+ adaptive launcher icon (foreground artwork safe-zone + dark navy radial background).',
+    content: `<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <monochrome android:drawable="@mipmap/ic_launcher_foreground" />
+</adaptive-icon>`,
+  },
+  {
+    path: 'app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml',
+    language: 'xml',
+    description: 'Android API 26+ adaptive round launcher icon referencing the official safe-zone artwork.',
+    content: `<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <monochrome android:drawable="@mipmap/ic_launcher_foreground" />
+</adaptive-icon>`,
+  },
+  {
+    path: 'app/src/main/res/drawable/ic_launcher_background.xml',
+    language: 'xml',
+    description: 'Dark midnight-navy radial gradient vector matching the moonlit temple sky.',
+    content: `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="54"
+                android:centerY="48"
+                android:gradientRadius="68">
+                <item android:offset="0.0" android:color="#FF182C59" />
+                <item android:offset="0.65" android:color="#FF0B1224" />
+                <item android:offset="1.0" android:color="#FF060A14" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>`,
+  },
+  {
+    path: 'app/src/main/res/values/colors.xml',
+    language: 'xml',
+    description: 'Launcher icon background and GAURESH GAMES brand color tokens.',
+    content: `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#060A14</color>
+    <color name="uf3d_accent_gold">#E6A01E</color>
+    <color name="uf3d_accent_red">#B91C1C</color>
+</resources>`,
   },
   {
     path: 'app/build.gradle.kts',
