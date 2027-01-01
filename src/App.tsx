@@ -6,6 +6,7 @@ import { CharacterSelectScreen } from './components/CharacterSelectScreen';
 import { CombatHud } from './components/CombatHud';
 import { MainMenuScreen } from './components/MainMenuScreen';
 import { MultiplayerScreen } from './components/MultiplayerScreen';
+import { PlayerProfileModal } from './components/PlayerProfileModal';
 import { SettingsScreen } from './components/SettingsScreen';
 import { StartupSequence } from './components/StartupSequence';
 import { StudioCredit } from './components/StudioCredit';
@@ -49,6 +50,8 @@ export default function App() {
   const [tripoRevision, setTripoRevision] = useState(0);
   const [showStartup, setShowStartup] = useState(true);
   const [isExited, setIsExited] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [saveToast, setSaveToast] = useState<string | null>(null);
 
   // Multiplayer room state
   const [netStatus, setNetStatus] = useState<'connecting' | 'connected' | 'disconnected' | 'error'>('disconnected');
@@ -111,7 +114,7 @@ export default function App() {
         setRoom(nextRoom);
         setNetError(null);
       },
-      onMatchStart: ({ hostFighter, guestFighter, arenaId }) => {
+      onMatchStart: ({ hostFighter, guestFighter, hostName, guestName, arenaId }) => {
         setDisconnectMessage(null);
         setProfile((prev) => ({
           ...prev,
@@ -123,6 +126,8 @@ export default function App() {
           mode: 'online',
           p1Fighter: hostFighter,
           p2Fighter: guestFighter,
+          p1Name: hostName,
+          p2Name: guestName,
           arenaId,
           difficulty: profile.difficulty,
           roundTimeSeconds: settings.roundTimeSeconds,
@@ -212,6 +217,12 @@ export default function App() {
         return;
       }
       audioManager.unlock();
+      if (e.code === 'KeyL' && engineRef.current) {
+        engineRef.current.queueSpecial(screen === 'online_match' && role === 'guest' ? 2 : 1);
+      }
+      if ((e.code === 'Digit5' || e.code === 'Numpad5') && screen === 'local2p' && engineRef.current) {
+        engineRef.current.queueSpecial(2);
+      }
       keys.add(e.code);
       syncKeys();
     };
@@ -243,6 +254,8 @@ export default function App() {
         mode,
         p1Fighter: profile.p1Fighter,
         p2Fighter: profile.p2Fighter,
+        p1Name: profile.playerName,
+        p2Name: mode === 'cpu' ? 'CPU' : mode === 'practice' ? 'DUMMY' : 'PLAYER 2',
         arenaId: profile.arenaId,
         difficulty: profile.difficulty,
         roundTimeSeconds: settings.roundTimeSeconds,
@@ -255,6 +268,23 @@ export default function App() {
     },
     [profile, settings.roundTimeSeconds, settings.roundsToWin, practiceOptions],
   );
+
+  const handleSavePlayerName = (newName: string) => {
+    setProfile((prev) => ({ ...prev, playerName: newName }));
+    setProfileModalOpen(false);
+    setSaveToast(`Player name updated to ${newName}`);
+    window.setTimeout(() => setSaveToast(null), 2600);
+
+    if (engineRef.current) {
+      if (screen === 'online_match' && role === 'guest') {
+        engineRef.current.setPlayerNames(engineRef.current.p1.playerName, newName);
+      } else {
+        engineRef.current.setPlayerNames(newName, engineRef.current.p2.playerName);
+      }
+      setSnapshot(engineRef.current.getSnapshot());
+    }
+    multiplayerClient.updateName(newName);
+  };
 
   const handleUpdatePractice = (patch: Partial<PracticeOptions>) => {
     setPracticeOptions((prev) => {
@@ -270,7 +300,7 @@ export default function App() {
     setNetError(null);
     setDisconnectMessage(null);
     try {
-      await multiplayerClient.createRoom(profile.p1Fighter, profile.arenaId);
+      await multiplayerClient.createRoom(profile.p1Fighter, profile.arenaId, profile.playerName);
       setScreen('lobby');
     } catch {
       setNetError('Could not connect to multiplayer room server.');
@@ -281,7 +311,7 @@ export default function App() {
     setNetError(null);
     setDisconnectMessage(null);
     try {
-      await multiplayerClient.joinRoom(code, profile.p2Fighter);
+      await multiplayerClient.joinRoom(code, profile.p2Fighter, profile.playerName);
       setScreen('lobby');
     } catch {
       setNetError('Could not join room. Verify the 6-digit code.');
@@ -410,8 +440,10 @@ export default function App() {
 
       {screen === 'menu' && (
         <MainMenuScreen
+          playerName={profile.playerName}
           selectedFighter={profile.p1Fighter}
           selectedArena={profile.arenaId}
+          onEditPlayerName={() => setProfileModalOpen(true)}
           onPractice={() => {
             setSelectTarget('practice');
             setScreen('select');
@@ -456,6 +488,7 @@ export default function App() {
       {(screen === 'multiplayer' || screen === 'lobby') && (
         <MultiplayerScreen
           mode={screen === 'lobby' ? 'lobby' : 'hub'}
+          playerName={profile.playerName}
           room={room}
           role={role}
           status={netStatus}
@@ -463,6 +496,7 @@ export default function App() {
           errorMessage={netError}
           defaultFighter={profile.p1Fighter}
           defaultArena={profile.arenaId}
+          onEditPlayerName={() => setProfileModalOpen(true)}
           onCreateRoom={() => void handleCreateRoom()}
           onJoinRoom={(code) => void handleJoinRoom(code)}
           onSelectFighter={(id, arenaId) => multiplayerClient.selectFighter(id, arenaId)}
@@ -519,14 +553,42 @@ export default function App() {
           />
           <TouchControls
             inputRef={screen === 'online_match' && role === 'guest' ? p2InputRef : p1InputRef}
+            fighterId={
+              screen === 'online_match' && role === 'guest'
+                ? snapshot.p2.id
+                : snapshot.p1.id
+            }
             energy={
               screen === 'online_match' && role === 'guest'
                 ? snapshot.p2.energy
                 : snapshot.p1.energy
             }
+            specialActive={
+              screen === 'online_match' && role === 'guest'
+                ? snapshot.p2.specialPhase !== 'none'
+                : snapshot.p1.specialPhase !== 'none'
+            }
+            onTriggerSpecial={() => {
+              engineRef.current?.queueSpecial(screen === 'online_match' && role === 'guest' ? 2 : 1);
+            }}
             visible={showTouch}
           />
         </>
+      )}
+
+      {/* Player Profile Name Editor Modal */}
+      <PlayerProfileModal
+        open={profileModalOpen}
+        currentName={profile.playerName}
+        onSave={handleSavePlayerName}
+        onClose={() => setProfileModalOpen(false)}
+      />
+
+      {/* Save Confirmation Toast */}
+      {saveToast && (
+        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-[70] pointer-events-none rounded border border-emerald-400/60 bg-[#0b1f18]/95 px-4 py-2 font-display text-xs font-bold uppercase tracking-wider text-emerald-300 shadow-2xl">
+          {saveToast}
+        </div>
       )}
     </div>
   );

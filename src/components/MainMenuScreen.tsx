@@ -1,11 +1,14 @@
-import { Code2, Cpu, Dumbbell, LogOut, Settings, Users, Swords } from 'lucide-react';
+import { Code2, Cpu, Dumbbell, LogOut, Settings, Users, Swords, User } from 'lucide-react';
 import { audioManager } from '../audio/AudioManager';
 import { ARENAS, ArenaId, FIGHTERS, FighterId } from '../game/types';
+import { PencilIcon } from './CombatIcons';
 import { StudioCredit } from './StudioCredit';
 
 interface MainMenuScreenProps {
+  playerName: string;
   selectedFighter: FighterId;
   selectedArena: ArenaId;
+  onEditPlayerName: () => void;
   onPractice: () => void;
   onVsCpu: () => void;
   onMultiplayer: () => void;
@@ -16,8 +19,10 @@ interface MainMenuScreenProps {
 }
 
 export function MainMenuScreen({
+  playerName,
   selectedFighter,
   selectedArena,
+  onEditPlayerName,
   onPractice,
   onVsCpu,
   onMultiplayer,
@@ -36,15 +41,44 @@ export function MainMenuScreen({
 
   return (
     <div className="fixed inset-0 z-10 flex flex-col justify-between p-6 md:p-9 pointer-events-none bg-gradient-to-r from-[#090b10]/92 via-[#090b10]/45 to-transparent">
-      {/* Top quiet metadata bar */}
-      <div className="flex items-center justify-between pointer-events-auto">
-        <div className="flex items-center gap-3 text-xs font-medium tracking-wider text-slate-300 uppercase">
-          <span>Version 1.0</span>
-          <span aria-hidden="true" className="text-slate-600">·</span>
-          <span>Landscape 3D</span>
-          <span aria-hidden="true" className="text-slate-600">·</span>
-          <span>{arena.name}</span>
+      {/* Top profile & quiet metadata bar */}
+      <div className="flex items-center justify-between gap-4 pointer-events-auto">
+        <div className="flex items-center gap-4 min-w-0">
+          {/* Prominent Player Profile with Edit Pencil */}
+          <div className="flex items-center gap-2.5 rounded border border-amber-400/40 bg-black/65 px-3 py-1.5 shadow-lg">
+            <div className="flex h-7 w-7 items-center justify-center rounded-full border border-amber-400/50 bg-amber-500/15 text-amber-300 shrink-0">
+              <User className="w-3.5 h-3.5" />
+            </div>
+            <div className="leading-tight min-w-0">
+              <div className="text-[9px] font-mono uppercase tracking-[0.18em] text-amber-400/90">
+                Player Profile
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="font-display text-sm sm:text-base font-bold tracking-wider text-white uppercase truncate max-w-[160px] sm:max-w-[200px]">
+                  {playerName}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleClick(onEditPlayerName)}
+                  title="Edit Player Name"
+                  aria-label="Edit Player Name"
+                  className="flex h-6 w-6 items-center justify-center rounded border border-white/15 bg-white/10 text-amber-300 hover:border-amber-400 hover:bg-amber-500/25 hover:text-white transition-colors shrink-0 cursor-pointer"
+                >
+                  <PencilIcon size={12} />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="hidden lg:flex items-center gap-3 text-xs font-medium tracking-wider text-slate-300 uppercase">
+            <span>Version 1.0</span>
+            <span aria-hidden="true" className="text-slate-600">·</span>
+            <span>Landscape 3D</span>
+            <span aria-hidden="true" className="text-slate-600">·</span>
+            <span>{arena.name}</span>
+          </div>
         </div>
+
         <button
           type="button"
           onClick={() => handleClick(onAndroidSource)}

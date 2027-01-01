@@ -4,7 +4,13 @@ export interface MultiplayerEvents {
   onStatus?: (status: 'connecting' | 'connected' | 'disconnected' | 'error') => void;
   onLatency?: (ms: number) => void;
   onRoomUpdate?: (role: 'host' | 'guest', room: NetworkRoomState) => void;
-  onMatchStart?: (payload: { hostFighter: FighterId; guestFighter: FighterId; arenaId: ArenaId }) => void;
+  onMatchStart?: (payload: {
+    hostFighter: FighterId;
+    guestFighter: FighterId;
+    hostName: string;
+    guestName: string;
+    arenaId: ArenaId;
+  }) => void;
   onGuestInput?: (input: FighterRuntimeInput, seq: number) => void;
   onHostState?: (state: MatchSnapshot, seq: number) => void;
   onPeerDisconnected?: (message: string) => void;
@@ -118,6 +124,8 @@ export class MultiplayerClient {
       this.events.onMatchStart?.({
         hostFighter: msg.hostFighter as FighterId,
         guestFighter: msg.guestFighter as FighterId,
+        hostName: String(msg.hostName || 'PLAYER 1'),
+        guestName: String(msg.guestName || 'PLAYER 2'),
         arenaId: msg.arenaId as ArenaId,
       });
       return;
@@ -149,14 +157,26 @@ export class MultiplayerClient {
     }
   }
 
-  public async createRoom(fighterId: FighterId, arenaId: ArenaId): Promise<void> {
+  public async createRoom(
+    fighterId: FighterId,
+    arenaId: ArenaId,
+    playerName: string,
+  ): Promise<void> {
     await this.connect();
-    this.send({ type: 'room:create', fighterId, arenaId });
+    this.send({ type: 'room:create', fighterId, arenaId, playerName });
   }
 
-  public async joinRoom(code: string, fighterId: FighterId): Promise<void> {
+  public async joinRoom(
+    code: string,
+    fighterId: FighterId,
+    playerName: string,
+  ): Promise<void> {
     await this.connect();
-    this.send({ type: 'room:join', code, fighterId });
+    this.send({ type: 'room:join', code, fighterId, playerName });
+  }
+
+  public updateName(playerName: string): void {
+    this.send({ type: 'lobby:name', playerName });
   }
 
   public selectFighter(fighterId: FighterId, arenaId?: ArenaId): void {

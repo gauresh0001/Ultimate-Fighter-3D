@@ -7,6 +7,7 @@ import {
   ArenaId,
   CombatEvent,
   EMPTY_INPUT,
+  FIGHTER_ULTIMATES,
   FighterId,
   FighterRuntimeInput,
   GameSettings,
@@ -346,7 +347,7 @@ export function GameViewport({
           audioManager.playHit(ev.attackType || 'punch', false);
           const color =
             ev.attackType === 'special'
-              ? '#f97316'
+              ? FIGHTER_ULTIMATES[ev.fighterId || 'blaze'].auraSecondary
               : ev.attackType === 'heavy_punch' || ev.attackType === 'heavy_kick'
                 ? '#facc15'
                 : '#ffffff';
@@ -370,10 +371,36 @@ export function GameViewport({
           audioManager.playHit(ev.attackType || 'punch', true);
           spawnBurst(ev.x, ev.y, '#38bdf8', 7, 5);
           shakeIntensity = Math.max(shakeIntensity, 0.06);
+        } else if (ev.type === 'energy_ready') {
+          audioManager.playEnergyReady();
+          const ult = FIGHTER_ULTIMATES[ev.fighterId || 'blaze'];
+          spawnBurst(ev.x, ev.y, ult.auraSecondary, 14, 5.2);
         } else if (ev.type === 'special') {
           audioManager.playSpecialCast();
-          spawnBurst(ev.x, ev.y, '#fb923c', 16, 7.5);
-          decalManager.spawn('scorch', ev.x, 0, 2.8, 22);
+          const ult = FIGHTER_ULTIMATES[ev.fighterId || 'blaze'];
+          spawnBurst(ev.x, ev.y, ult.auraPrimary, 12, 4.8);
+          shakeIntensity = Math.max(shakeIntensity, 0.14);
+        } else if (ev.type === 'special_charge') {
+          audioManager.playSpecialCharge();
+          const ult = FIGHTER_ULTIMATES[ev.fighterId || 'blaze'];
+          spawnBurst(ev.x, ev.y, ult.particleColor, 18, 3.6);
+          shakeIntensity = Math.max(shakeIntensity, 0.18);
+        } else if (ev.type === 'special_burst') {
+          audioManager.playSpecialBurst();
+          const ult = FIGHTER_ULTIMATES[ev.fighterId || 'blaze'];
+          spawnBurst(ev.x, ev.y, ult.auraSecondary, 28, 10.5);
+          decalManager.spawn('scorch', ev.x, 0, 3.2, 24);
+          shakeIntensity = Math.max(shakeIntensity, 0.48);
+        } else if (ev.type === 'special_ultimate') {
+          audioManager.playUltimateMove(ev.fighterId || 'blaze');
+          const ult = FIGHTER_ULTIMATES[ev.fighterId || 'blaze'];
+          spawnBurst(ev.x, ev.y, ult.particleColor, 20, 8.2);
+          if (ev.fighterId === 'titan') {
+            decalManager.spawn('crack', ev.x, 0, 3.4, 28);
+            shakeIntensity = Math.max(shakeIntensity, 0.56);
+          } else {
+            shakeIntensity = Math.max(shakeIntensity, 0.28);
+          }
         } else if (ev.type === 'jump') {
           audioManager.playJump();
           decalManager.spawn('dust', ev.x, 0, 1.2, 5);
@@ -584,6 +611,7 @@ export function GameViewport({
           p1Rig,
           {
             id: p.p1Fighter,
+            playerName: 'PLAYER 1',
             x: showX,
             y: 0,
             vx: 0,
@@ -591,11 +619,19 @@ export function GameViewport({
             facing: 1,
             health: 100,
             displayHealth: 100,
-            energy: 25,
+            energy: p.mode === 'showcase_select' ? 100 : 25,
+            energyReady: p.mode === 'showcase_select',
             state: p.mode === 'showcase_menu' && Math.sin(elapsed * 0.7) > 0.7 ? 'punch' : 'idle',
             stateTime: elapsed,
             activeAttack: null,
+            attackVariant: 0,
             attackHitApplied: false,
+            specialHitsApplied: 0,
+            specialPhase: 'none',
+            specialTimer: 0,
+            specialDuration: 0,
+            auraIntensity: p.mode === 'showcase_select' ? 'idle' : 'off',
+            auraLevel: p.mode === 'showcase_select' ? 0.85 : 0,
             attackCooldown: 0,
             hitstun: 0,
             comboCount: 0,
@@ -614,6 +650,7 @@ export function GameViewport({
             p2Rig,
             {
               id: p.p2Fighter,
+              playerName: 'OPPONENT',
               x: 1.55,
               y: 0,
               vx: 0,
@@ -621,11 +658,19 @@ export function GameViewport({
               facing: -1,
               health: 100,
               displayHealth: 100,
-              energy: 25,
+              energy: 100,
+              energyReady: true,
               state: 'idle',
               stateTime: elapsed + 1.2,
               activeAttack: null,
+              attackVariant: 0,
               attackHitApplied: false,
+              specialHitsApplied: 0,
+              specialPhase: 'none',
+              specialTimer: 0,
+              specialDuration: 0,
+              auraIntensity: 'idle',
+              auraLevel: 0.85,
               attackCooldown: 0,
               hitstun: 0,
               comboCount: 0,
@@ -668,6 +713,18 @@ export function GameViewport({
 
           updateFighterRig(p1Rig, engine.p1, dt, false);
           updateFighterRig(p2Rig, engine.p2, dt, false);
+
+          // Subtle trailing aura particles behind moving/running/special fighters
+          if (Math.random() < dt * 16) {
+            if (engine.p1.auraLevel > 0.9 && (Math.abs(engine.p1.vx) > 2.2 || engine.p1.specialPhase === 'attack')) {
+              const u1 = FIGHTER_ULTIMATES[engine.p1.id];
+              spawnBurst(engine.p1.x - engine.p1.facing * 0.35, engine.p1.y + 0.95, u1.particleColor, 2, 2.2);
+            }
+            if (engine.p2.auraLevel > 0.9 && (Math.abs(engine.p2.vx) > 2.2 || engine.p2.specialPhase === 'attack')) {
+              const u2 = FIGHTER_ULTIMATES[engine.p2.id];
+              spawnBurst(engine.p2.x - engine.p2.facing * 0.35, engine.p2.y + 0.95, u2.particleColor, 2, 2.2);
+            }
+          }
 
           const midX = (engine.p1.x + engine.p2.x) * 0.5;
           const sep = Math.abs(engine.p1.x - engine.p2.x);

@@ -1,7 +1,13 @@
 import { Pause, Play, RotateCcw, Home, SlidersHorizontal, Wifi } from 'lucide-react';
 import { useState } from 'react';
 import { audioManager } from '../audio/AudioManager';
-import { FIGHTERS, MatchSnapshot, PracticeOptions } from '../game/types';
+import {
+  FIGHTERS,
+  FIGHTER_ULTIMATES,
+  getEnergyStateLabel,
+  MatchSnapshot,
+  PracticeOptions,
+} from '../game/types';
 
 interface CombatHudProps {
   snapshot: MatchSnapshot;
@@ -32,6 +38,12 @@ export function CombatHud({
 
   const f1 = FIGHTERS[snapshot.p1.id];
   const f2 = FIGHTERS[snapshot.p2.id];
+  const u1 = FIGHTER_ULTIMATES[snapshot.p1.id];
+  const u2 = FIGHTER_ULTIMATES[snapshot.p2.id];
+  const p1EnergyPct = Math.floor(Math.max(0, Math.min(100, snapshot.p1.energy)));
+  const p2EnergyPct = Math.floor(Math.max(0, Math.min(100, snapshot.p2.energy)));
+  const p1Ready = p1EnergyPct >= 100;
+  const p2Ready = p2EnergyPct >= 100;
   const isPractice = snapshot.mode === 'practice';
   const isOnline = snapshot.mode === 'online';
   const isPaused = snapshot.phase === 'paused';
@@ -50,21 +62,37 @@ export function CombatHud({
     </div>
   );
 
+  const activeUltimate = snapshot.activeUltimateBanner;
+  const activeUltSpec = activeUltimate ? FIGHTER_ULTIMATES[activeUltimate.fighterId] : null;
+
   return (
     <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between">
+      {/* Screen Burst Flash Overlay during Special Burst */}
+      {snapshot.burstFlashColor && (
+        <div
+          className="fixed inset-0 z-0 pointer-events-none burst-flash"
+          style={{
+            background: `radial-gradient(circle at center, ${snapshot.burstFlashColor}55 0%, ${snapshot.burstFlashColor}22 45%, transparent 78%)`,
+          }}
+        />
+      )}
+
       {/* TOP FIGHTING HUD */}
-      <div className="p-3 md:p-4 bg-gradient-to-b from-black/80 via-black/35 to-transparent">
+      <div className="relative z-10 p-3 md:p-4 bg-gradient-to-b from-black/82 via-black/38 to-transparent">
         <div className="flex items-start gap-3 md:gap-5 max-w-6xl mx-auto">
-          {/* Player 1 Health + Energy */}
+          {/* Player 1 Name + Health + Energy */}
           <div className="flex-1 min-w-0">
-            <div className="flex items-center justify-between mb-1">
-              <div className="flex items-center gap-2">
-                <span className="font-display text-sm md:text-base font-bold tracking-wider text-white uppercase">
+            <div className="flex items-center justify-between mb-1 gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-display text-sm md:text-base font-bold tracking-wider text-amber-300 uppercase truncate">
+                  {snapshot.p1.playerName || 'PLAYER 1'}
+                </span>
+                <span className="hidden sm:inline text-[10px] font-mono uppercase tracking-wider text-slate-300/90 shrink-0">
                   {f1.name}
                 </span>
                 {!isPractice && renderRoundPips(snapshot.p1.roundsWon, 'bg-amber-400')}
               </div>
-              <span className="font-mono text-xs tabular-nums text-slate-200">
+              <span className="font-mono text-xs tabular-nums text-slate-200 shrink-0">
                 {Math.round(snapshot.p1.health)} HP
               </span>
             </div>
@@ -82,25 +110,32 @@ export function CombatHud({
                 style={{ width: `${Math.max(0, Math.min(100, snapshot.p1.health))}%` }}
               />
             </div>
-            {/* Special Energy */}
+            {/* Special Energy (0-100%) */}
             <div className="mt-1 flex items-center gap-2">
-              <div className="flex-1 h-1.5 bg-black/70 border border-white/15 overflow-hidden">
+              <div className="flex-1 h-2 bg-black/75 border border-white/15 overflow-hidden">
                 <div
-                  className={`h-full transition-all duration-100 ${
-                    snapshot.p1.energy >= 50 ? 'bg-amber-400' : 'bg-sky-400'
-                  }`}
-                  style={{ width: `${snapshot.p1.energy}%` }}
+                  className={`h-full transition-all duration-120 ${p1Ready ? 'energy-shimmer' : ''}`}
+                  style={{
+                    width: `${p1EnergyPct}%`,
+                    backgroundImage: p1Ready
+                      ? `linear-gradient(90deg, ${u1.auraPrimary}, ${u1.auraSecondary}, #fef08a)`
+                      : `linear-gradient(90deg, #0284c7, ${u1.auraSecondary})`,
+                  }}
                 />
               </div>
-              <span className="font-mono text-[10px] text-amber-300 tabular-nums w-12 text-right">
-                {snapshot.p1.energy >= 50 ? 'SP RDY' : `${Math.round(snapshot.p1.energy)}%`}
+              <span
+                className={`font-mono text-[10px] tabular-nums w-20 text-right font-semibold ${
+                  p1Ready ? 'text-yellow-300 animate-pulse' : 'text-slate-300'
+                }`}
+              >
+                {p1Ready ? 'READY 100%' : `${p1EnergyPct}% · ${getEnergyStateLabel(p1EnergyPct).split(' ')[0]}`}
               </span>
             </div>
           </div>
 
           {/* Center Round Timer */}
           <div className="w-18 md:w-22 shrink-0 flex flex-col items-center">
-            <div className="w-full py-1 bg-black/80 border border-amber-400/50 rounded-xs text-center">
+            <div className="w-full py-1 bg-black/82 border border-amber-400/55 rounded-xs text-center shadow-md">
               <div className="font-display text-2xl md:text-3xl font-bold leading-none text-white tabular-nums">
                 {isPractice ? '∞' : String(snapshot.timer).padStart(2, '0')}
               </div>
@@ -110,16 +145,19 @@ export function CombatHud({
             </div>
           </div>
 
-          {/* Player 2 Health + Energy */}
+          {/* Player 2 Name + Health + Energy */}
           <div className="flex-1 min-w-0">
-            <div className="flex items-center justify-between mb-1">
-              <span className="font-mono text-xs tabular-nums text-slate-200">
+            <div className="flex items-center justify-between mb-1 gap-2">
+              <span className="font-mono text-xs tabular-nums text-slate-200 shrink-0">
                 {Math.round(snapshot.p2.health)} HP
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0 justify-end">
                 {!isPractice && renderRoundPips(snapshot.p2.roundsWon, 'bg-sky-400', true)}
-                <span className="font-display text-sm md:text-base font-bold tracking-wider text-white uppercase">
+                <span className="hidden sm:inline text-[10px] font-mono uppercase tracking-wider text-slate-300/90 shrink-0">
                   {f2.name}
+                </span>
+                <span className="font-display text-sm md:text-base font-bold tracking-wider text-sky-300 uppercase truncate">
+                  {snapshot.p2.playerName || f2.name}
                 </span>
               </div>
             </div>
@@ -138,15 +176,22 @@ export function CombatHud({
               />
             </div>
             <div className="mt-1 flex items-center gap-2">
-              <span className="font-mono text-[10px] text-sky-300 tabular-nums w-12">
-                {snapshot.p2.energy >= 50 ? 'SP RDY' : `${Math.round(snapshot.p2.energy)}%`}
+              <span
+                className={`font-mono text-[10px] tabular-nums w-20 font-semibold ${
+                  p2Ready ? 'text-yellow-300 animate-pulse' : 'text-sky-300'
+                }`}
+              >
+                {p2Ready ? 'READY 100%' : `${p2EnergyPct}% · ${getEnergyStateLabel(p2EnergyPct).split(' ')[0]}`}
               </span>
-              <div className="flex-1 h-1.5 bg-black/70 border border-white/15 overflow-hidden">
+              <div className="flex-1 h-2 bg-black/75 border border-white/15 overflow-hidden">
                 <div
-                  className={`h-full ml-auto transition-all duration-100 ${
-                    snapshot.p2.energy >= 50 ? 'bg-amber-400' : 'bg-sky-400'
-                  }`}
-                  style={{ width: `${snapshot.p2.energy}%` }}
+                  className={`h-full ml-auto transition-all duration-120 ${p2Ready ? 'energy-shimmer' : ''}`}
+                  style={{
+                    width: `${p2EnergyPct}%`,
+                    backgroundImage: p2Ready
+                      ? `linear-gradient(270deg, ${u2.auraPrimary}, ${u2.auraSecondary}, #fef08a)`
+                      : `linear-gradient(270deg, #0284c7, ${u2.auraSecondary})`,
+                  }}
                 />
               </div>
             </div>
@@ -204,6 +249,42 @@ export function CombatHud({
         </div>
       </div>
 
+      {/* Animated Side Combo Counters */}
+      {snapshot.phase === 'fighting' && snapshot.p1.comboCount >= 2 && (
+        <div
+          key={`p1-combo-${snapshot.p1.comboCount}`}
+          className="fixed left-5 top-28 z-10 pointer-events-none combo-pop"
+        >
+          <div className="skew-plate rounded-xs border-l-4 border-amber-400 bg-black/68 px-3.5 py-1.5 shadow-xl">
+            <div className="unskew flex items-baseline gap-1.5">
+              <span className="font-display text-3xl sm:text-4xl font-bold italic text-amber-300 leading-none tabular-nums">
+                {snapshot.p1.comboCount}
+              </span>
+              <span className="font-display text-xs font-bold uppercase tracking-widest text-white">
+                Hit Combo
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+      {snapshot.phase === 'fighting' && snapshot.p2.comboCount >= 2 && (
+        <div
+          key={`p2-combo-${snapshot.p2.comboCount}`}
+          className="fixed right-5 top-28 z-10 pointer-events-none combo-pop"
+        >
+          <div className="skew-plate rounded-xs border-r-4 border-sky-400 bg-black/68 px-3.5 py-1.5 shadow-xl">
+            <div className="unskew flex items-baseline gap-1.5">
+              <span className="font-display text-3xl sm:text-4xl font-bold italic text-sky-300 leading-none tabular-nums">
+                {snapshot.p2.comboCount}
+              </span>
+              <span className="font-display text-xs font-bold uppercase tracking-widest text-white">
+                Hit Combo
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Practice Mode collapsible options drawer */}
       {isPractice && practiceOpen && (
         <div className="pointer-events-auto fixed top-24 left-4 z-30 w-64 bg-[#0d111a]/95 border border-white/20 rounded-md p-3.5 space-y-2.5 text-xs">
@@ -240,7 +321,7 @@ export function CombatHud({
           <div className="pt-2 border-t border-white/10 text-[10px] font-mono text-slate-400 leading-relaxed">
             Move: A/D · Jump: W/Space · Block: S<br />
             LP: J (5) · HP: K (10) · LK: U (8)<br />
-            HK: I (12) · Special: L (20)
+            HK: I (12) · Special: L (100%)
           </div>
           <button
             type="button"
@@ -255,14 +336,37 @@ export function CombatHud({
         </div>
       )}
 
-      {/* CENTER COMBAT BANNERS (Countdown, K.O., Hit/Combo feedback) */}
-      <div className="flex-1 flex flex-col items-center justify-center">
+      {/* CENTER COMBAT BANNERS (Ultimate Title, Countdown, K.O., Hit/Combo feedback) */}
+      <div className="relative z-10 flex-1 flex flex-col items-center justify-center">
+        {activeUltimate && activeUltSpec && !isPaused && !isMatchOver && (
+          <div className="ultimate-banner-in mb-4 flex flex-col items-center">
+            <div
+              className="skew-plate border-y-2 bg-black/78 px-8 py-2 shadow-2xl"
+              style={{ borderColor: activeUltSpec.auraSecondary }}
+            >
+              <div className="unskew text-center">
+                <div
+                  className="text-[10px] font-mono uppercase tracking-[0.28em]"
+                  style={{ color: activeUltSpec.particleColor }}
+                >
+                  {activeUltimate.playerName} · Ultimate Attack
+                </div>
+                <div
+                  className="font-display text-3xl sm:text-5xl font-bold italic uppercase tracking-wider text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.95)]"
+                  style={{ textShadow: `0 0 22px ${activeUltSpec.auraSecondary}` }}
+                >
+                  {activeUltimate.title}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
         {snapshot.statusBanner && !isMatchOver && !isPaused && !isPractice && (
           <div className="font-display text-5xl md:text-7xl font-bold italic tracking-wider text-amber-400 drop-shadow-[0_6px_24px_rgba(0,0,0,0.9)] uppercase">
             {snapshot.statusBanner}
           </div>
         )}
-        {snapshot.lastHitText && snapshot.phase === 'fighting' && (
+        {snapshot.lastHitText && snapshot.phase === 'fighting' && !activeUltimate && (
           <div className="mt-2 font-display text-xl md:text-2xl font-bold italic tracking-wider text-white drop-shadow-[0_4px_12px_rgba(0,0,0,0.95)]">
             {snapshot.lastHitText}
           </div>
@@ -330,13 +434,18 @@ export function CombatHud({
             <div className="font-display text-xs font-bold tracking-widest text-amber-400 uppercase">
               Match Complete
             </div>
-            <h3 className="font-display text-4xl font-bold italic text-white uppercase tracking-wider">
+            <h3 className="font-display text-3xl sm:text-4xl font-bold italic text-white uppercase tracking-wider">
               {snapshot.winner === 1
-                ? `${f1.name} Wins!`
+                ? `${snapshot.p1.playerName || f1.name} Wins!`
                 : snapshot.winner === 2
-                  ? `${f2.name} Wins!`
+                  ? `${snapshot.p2.playerName || f2.name} Wins!`
                   : 'Draw Match'}
             </h3>
+            {snapshot.winner !== 'draw' && (
+              <p className="text-xs font-mono uppercase tracking-widest text-amber-300/90 -mt-2">
+                {snapshot.winner === 1 ? f1.name : f2.name}
+              </p>
+            )}
             <p className="text-xs font-mono text-slate-400 tabular-nums">
               Final Score: {snapshot.p1.roundsWon} — {snapshot.p2.roundsWon}
             </p>

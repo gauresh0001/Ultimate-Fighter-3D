@@ -35,6 +35,105 @@ export type AnimState =
 
 export type AttackType = 'punch' | 'heavy_punch' | 'kick' | 'heavy_kick' | 'special' | 'jump_attack';
 
+export type SpecialPhase = 'none' | 'prep' | 'charge' | 'burst' | 'attack' | 'recovery';
+
+export type AuraIntensityState = 'off' | 'idle' | 'move' | 'run' | 'attack' | 'heavy' | 'special';
+
+export type EnergyStateLabel = 'LOW ENERGY' | 'CHARGING' | 'HIGH ENERGY' | 'ALMOST READY' | 'READY';
+
+export function getEnergyStateLabel(energy: number): EnergyStateLabel {
+  const e = Math.round(energy);
+  if (e >= 100) return 'READY';
+  if (e >= 76) return 'ALMOST READY';
+  if (e >= 51) return 'HIGH ENERGY';
+  if (e >= 26) return 'CHARGING';
+  return 'LOW ENERGY';
+}
+
+export interface FighterUltimateSpec {
+  name: string;
+  auraLabel: string;
+  auraPrimary: string;
+  auraSecondary: string;
+  particleColor: string;
+  prepDuration: number;
+  chargeDuration: number;
+  burstDuration: number;
+  attackDuration: number;
+  recoveryDuration: number;
+  hitCount: number;
+  totalDamage: number;
+  knockback: number;
+  range: number;
+}
+
+export const FIGHTER_ULTIMATES: Record<FighterId, FighterUltimateSpec> = {
+  blaze: {
+    name: 'INFERNO STRIKE',
+    auraLabel: 'Fire Aura',
+    auraPrimary: '#ef4444',
+    auraSecondary: '#f97316',
+    particleColor: '#fb923c',
+    prepDuration: 0.24,
+    chargeDuration: 0.28,
+    burstDuration: 0.2,
+    attackDuration: 0.56,
+    recoveryDuration: 0.34,
+    hitCount: 1,
+    totalDamage: 28,
+    knockback: 9.5,
+    range: 3.8,
+  },
+  shadow: {
+    name: 'SHADOW DASH',
+    auraLabel: 'Dark Purple Aura',
+    auraPrimary: '#7c3aed',
+    auraSecondary: '#c084fc',
+    particleColor: '#d8b4fe',
+    prepDuration: 0.22,
+    chargeDuration: 0.26,
+    burstDuration: 0.18,
+    attackDuration: 0.68,
+    recoveryDuration: 0.3,
+    hitCount: 3,
+    totalDamage: 27,
+    knockback: 8.6,
+    range: 4.5,
+  },
+  titan: {
+    name: 'EARTHQUAKE SMASH',
+    auraLabel: 'Golden Earth Aura',
+    auraPrimary: '#d97706',
+    auraSecondary: '#fbbf24',
+    particleColor: '#fde047',
+    prepDuration: 0.28,
+    chargeDuration: 0.32,
+    burstDuration: 0.22,
+    attackDuration: 0.6,
+    recoveryDuration: 0.38,
+    hitCount: 1,
+    totalDamage: 32,
+    knockback: 10.8,
+    range: 4.4,
+  },
+  nova: {
+    name: 'LIGHTNING KICK',
+    auraLabel: 'Blue Lightning Aura',
+    auraPrimary: '#0284c7',
+    auraSecondary: '#38bdf8',
+    particleColor: '#7dd3fc',
+    prepDuration: 0.22,
+    chargeDuration: 0.26,
+    burstDuration: 0.18,
+    attackDuration: 0.64,
+    recoveryDuration: 0.32,
+    hitCount: 2,
+    totalDamage: 28,
+    knockback: 9.2,
+    range: 4.0,
+  },
+};
+
 export interface FighterSpec {
   id: FighterId;
   name: string;
@@ -66,7 +165,7 @@ export const FIGHTERS: Record<FighterId, FighterSpec> = {
     name: 'BLAZE',
     title: 'Balanced Martial Artist',
     style: 'Dragon Karate',
-    description: 'Disciplined striker with crisp jabs, lunging straights, and versatile combo timing.',
+    description: 'Disciplined striker with crisp jabs, lunging straights, and Inferno Strike.',
     attackRating: 78,
     speedRating: 76,
     defenseRating: 74,
@@ -90,7 +189,7 @@ export const FIGHTERS: Record<FighterId, FighterSpec> = {
     name: 'SHADOW',
     title: 'Stealth Shinobi',
     style: 'Night Fang Ninjutsu',
-    description: 'Blistering movement speed and rapid strike chains that punish slow guards.',
+    description: 'Blistering speed, rapid strike chains, and the Shadow Dash multi-hit ultimate.',
     attackRating: 72,
     speedRating: 95,
     defenseRating: 60,
@@ -114,7 +213,7 @@ export const FIGHTERS: Record<FighterId, FighterSpec> = {
     name: 'TITAN',
     title: 'Heavyweight Brawler',
     style: 'Iron Forged Boxing',
-    description: 'Armored powerhouse built for crushing heavy blows and high guard resilience.',
+    description: 'Armored powerhouse built for crushing blows and Earthquake Smash shockwaves.',
     attackRating: 96,
     speedRating: 52,
     defenseRating: 92,
@@ -130,7 +229,7 @@ export const FIGHTERS: Record<FighterId, FighterSpec> = {
       skin: '#a97452',
       hair: '#241c17',
       metal: '#94a3b8',
-      glow: '#f59e0b',
+      glow: '#fbbf24',
     },
   },
   nova: {
@@ -138,7 +237,7 @@ export const FIGHTERS: Record<FighterId, FighterSpec> = {
     name: 'NOVA',
     title: 'Aerial Kickboxer',
     style: 'Tempest Taekwondo',
-    description: 'Long-reach spinning kicks and balanced footwork built for spacing and counter-hits.',
+    description: 'Long-reach spinning kicks and the airborne Lightning Kick ultimate.',
     attackRating: 80,
     speedRating: 88,
     defenseRating: 70,
@@ -208,65 +307,65 @@ export const ATTACK_DATA: Record<AttackType, AttackFrameData> = {
     startup: 0.07,
     active: 0.09,
     recovery: 0.14,
-    range: 1.75,
+    range: 1.85,
     knockback: 2.0,
-    hitstun: 0.22,
-    energyGain: 10,
+    hitstun: 0.24,
+    energyGain: 14,
     energyCost: 0,
   },
   heavy_punch: {
     baseDamage: 10,
-    startup: 0.15,
+    startup: 0.14,
     active: 0.12,
-    recovery: 0.25,
-    range: 2.05,
+    recovery: 0.24,
+    range: 2.1,
     knockback: 4.8,
-    hitstun: 0.36,
-    energyGain: 16,
+    hitstun: 0.38,
+    energyGain: 22,
     energyCost: 0,
   },
   kick: {
     baseDamage: 8,
     startup: 0.11,
     active: 0.11,
-    recovery: 0.21,
-    range: 2.25,
+    recovery: 0.2,
+    range: 2.3,
     knockback: 3.4,
-    hitstun: 0.28,
-    energyGain: 14,
+    hitstun: 0.3,
+    energyGain: 18,
     energyCost: 0,
   },
   heavy_kick: {
     baseDamage: 12,
-    startup: 0.19,
+    startup: 0.18,
     active: 0.13,
-    recovery: 0.31,
-    range: 2.45,
+    recovery: 0.3,
+    range: 2.5,
     knockback: 6.2,
-    hitstun: 0.44,
-    energyGain: 20,
+    hitstun: 0.45,
+    energyGain: 26,
     energyCost: 0,
   },
   special: {
-    baseDamage: 20,
-    startup: 0.2,
-    active: 0.18,
-    recovery: 0.34,
-    range: 3.1,
-    knockback: 8.2,
-    hitstun: 0.56,
+    baseDamage: 28,
+    startup: 0.72, // superseded dynamically by FIGHTER_ULTIMATES phases
+    active: 0.56,
+    recovery: 0.32,
+    range: 4.0,
+    knockback: 9.2,
+    hitstun: 0.62,
     energyGain: 0,
-    energyCost: 50,
+    energyCost: 100,
   },
   jump_attack: {
     baseDamage: 9,
     startup: 0.06,
-    active: 0.24,
+    active: 0.26,
     recovery: 0.16,
-    range: 2.1,
+    range: 2.2,
     knockback: 4.2,
-    hitstun: 0.32,
-    energyGain: 14,
+    hitstun: 0.34,
+    energyGain: 18,
     energyCost: 0,
   },
 };
@@ -300,6 +399,7 @@ export const EMPTY_INPUT: FighterRuntimeInput = {
 
 export interface FighterState {
   id: FighterId;
+  playerName: string;
   x: number;
   y: number;
   vx: number;
@@ -308,10 +408,18 @@ export interface FighterState {
   health: number;
   displayHealth: number; // trailing bar for hit damage feedback
   energy: number;
+  energyReady: boolean;
   state: AnimState;
   stateTime: number;
   activeAttack: AttackType | null;
+  attackVariant: number; // cycles jab/straight/uppercut & front/side/roundhouse
   attackHitApplied: boolean;
+  specialHitsApplied: number;
+  specialPhase: SpecialPhase;
+  specialTimer: number;
+  specialDuration: number;
+  auraIntensity: AuraIntensityState;
+  auraLevel: number; // smoothed 0..2 intensity multiplier for rendering
   attackCooldown: number;
   hitstun: number;
   comboCount: number;
@@ -324,12 +432,26 @@ export interface FighterState {
 export type MatchPhase = 'countdown' | 'fighting' | 'round_over' | 'match_over' | 'paused';
 
 export interface CombatEvent {
-  type: 'hit' | 'block' | 'ko' | 'jump' | 'land' | 'special' | 'countdown' | 'fight' | 'victory';
+  type:
+    | 'hit'
+    | 'block'
+    | 'ko'
+    | 'jump'
+    | 'land'
+    | 'special'
+    | 'special_charge'
+    | 'special_burst'
+    | 'special_ultimate'
+    | 'energy_ready'
+    | 'countdown'
+    | 'fight'
+    | 'victory';
   x: number;
   y: number;
   damage?: number;
   blocked?: boolean;
   attacker?: 1 | 2;
+  fighterId?: FighterId;
   attackType?: AttackType;
   combo?: number;
   countdownVal?: number;
@@ -362,7 +484,13 @@ export interface GameSettings {
   roundsToWin: number;
 }
 
-export const GRAPHICS_PRESETS: Record<GraphicsQuality, Pick<GameSettings, 'shadowQuality' | 'aoQuality' | 'bloomQuality' | 'hdrEnvironment' | 'textureQuality' | 'renderScale' | 'effectsQuality'>> = {
+export const GRAPHICS_PRESETS: Record<
+  GraphicsQuality,
+  Pick<
+    GameSettings,
+    'shadowQuality' | 'aoQuality' | 'bloomQuality' | 'hdrEnvironment' | 'textureQuality' | 'renderScale' | 'effectsQuality'
+  >
+> = {
   low: {
     shadowQuality: 'off',
     aoQuality: 'off',
@@ -405,13 +533,15 @@ export interface MatchSnapshot {
   mode: 'practice' | 'cpu' | 'online' | 'local2p';
   lastHitText: string;
   practiceDamageTotal: number;
+  burstFlashColor: string | null;
+  activeUltimateBanner: { fighterId: FighterId; title: string; playerName: string } | null;
 }
 
 export interface NetworkRoomState {
   code: string;
   arenaId: ArenaId;
   status: 'waiting' | 'lobby' | 'countdown' | 'playing' | 'paused' | 'ended';
-  host: { fighterId: FighterId; ready: boolean; connected: boolean };
-  guest: { fighterId: FighterId; ready: boolean; connected: boolean } | null;
+  host: { fighterId: FighterId; playerName: string; ready: boolean; connected: boolean };
+  guest: { fighterId: FighterId; playerName: string; ready: boolean; connected: boolean } | null;
   lanIp: string;
 }

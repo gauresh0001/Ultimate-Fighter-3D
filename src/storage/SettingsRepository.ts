@@ -10,6 +10,36 @@ import {
 const SETTINGS_KEY = 'uf3d_settings_v1';
 const PROFILE_KEY = 'uf3d_profile_v1';
 
+export const MAX_PLAYER_NAME_LENGTH = 16;
+
+export interface NameValidationResult {
+  valid: boolean;
+  sanitized: string;
+  error?: string;
+}
+
+export function validatePlayerName(raw: string): NameValidationResult {
+  const collapsed = raw.trim().replace(/\s+/g, ' ');
+  if (collapsed.length === 0) {
+    return { valid: false, sanitized: '', error: 'Player name cannot be empty.' };
+  }
+  if (collapsed.length > MAX_PLAYER_NAME_LENGTH) {
+    return {
+      valid: false,
+      sanitized: collapsed.slice(0, MAX_PLAYER_NAME_LENGTH),
+      error: `Maximum length is ${MAX_PLAYER_NAME_LENGTH} characters.`,
+    };
+  }
+  if (!/^[A-Za-z0-9 _-]+$/.test(collapsed)) {
+    return {
+      valid: false,
+      sanitized: collapsed,
+      error: 'Use only letters, numbers, spaces, - or _.',
+    };
+  }
+  return { valid: true, sanitized: collapsed };
+}
+
 interface NavigatorWithMemory extends Navigator {
   deviceMemory?: number;
 }
@@ -44,6 +74,7 @@ export function buildPresetSettings(quality: GraphicsQuality): GameSettings {
 export const DEFAULT_SETTINGS: GameSettings = buildPresetSettings('medium');
 
 export interface PlayerProfile {
+  playerName: string;
   p1Fighter: FighterId;
   p2Fighter: FighterId;
   arenaId: ArenaId;
@@ -51,6 +82,7 @@ export interface PlayerProfile {
 }
 
 export const DEFAULT_PROFILE: PlayerProfile = {
+  playerName: 'PLAYER 1',
   p1Fighter: 'blaze',
   p2Fighter: 'shadow',
   arenaId: 'night_city',
@@ -86,7 +118,13 @@ export function loadProfile(): PlayerProfile {
   try {
     const raw = localStorage.getItem(PROFILE_KEY);
     if (!raw) return { ...DEFAULT_PROFILE };
-    return { ...DEFAULT_PROFILE, ...(JSON.parse(raw) as Partial<PlayerProfile>) };
+    const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
+    const checkedName = validatePlayerName(String(parsed.playerName ?? ''));
+    return {
+      ...DEFAULT_PROFILE,
+      ...parsed,
+      playerName: checkedName.valid ? checkedName.sanitized : DEFAULT_PROFILE.playerName,
+    };
   } catch {
     return { ...DEFAULT_PROFILE };
   }

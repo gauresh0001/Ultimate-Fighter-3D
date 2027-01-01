@@ -3,10 +3,12 @@ import {
   AnimState,
   ArenaId,
   ATTACK_DATA,
+  FIGHTER_ULTIMATES,
   FIGHTERS,
   FighterId,
   FighterState,
   GraphicsQuality,
+  SpecialPhase,
 } from '../game/types';
 import {
   getSharedFabricPbrMaps,
@@ -40,6 +42,16 @@ export interface FighterRig {
   rightHip: THREE.Group;
   rightKnee: THREE.Group;
   auraMesh: THREE.Mesh;
+  auraGroup: THREE.Group;
+  auraShell: THREE.Mesh;
+  auraRingMid: THREE.Mesh;
+  auraRingTop: THREE.Mesh;
+  auraParticles: THREE.Mesh[];
+  burstRing: THREE.Mesh;
+  fistGlowL: THREE.Mesh;
+  fistGlowR: THREE.Mesh;
+  footGlowR: THREE.Mesh;
+  auraLight: THREE.PointLight | null;
   blockShield: THREE.Mesh;
   scarfTail: THREE.Group | null;
   shadowPlane: THREE.Mesh;
@@ -599,21 +611,165 @@ export function buildFighterRig(
   const leftLeg = buildLeg(-1);
   const rightLeg = buildLeg(1);
 
-  // HDR emissive aura ring (triggers bloom on special attacks)
-  const auraGeo = trackGeo(new THREE.TorusGeometry(0.88, 0.065, 10, 32));
-  const auraMat = trackMat(
+  // Full-body Dynamic Energy Aura (surrounds fighter from feet to head and follows pose!)
+  const ultSpec = FIGHTER_ULTIMATES[id];
+  const auraPrimaryCol = new THREE.Color(ultSpec.auraPrimary);
+  const auraSecondaryCol = new THREE.Color(ultSpec.auraSecondary);
+
+  const auraGroup = new THREE.Group();
+  bodyPivot.add(auraGroup);
+
+  const auraShellGeo = trackGeo(new THREE.CapsuleGeometry(0.56 * scale.width, 1.15 * scale.height, 6, 16));
+  const auraShellMat = trackMat(
     new THREE.MeshBasicMaterial({
-      color: new THREE.Color(palette.glow).multiplyScalar(2.2),
+      color: auraSecondaryCol.clone().multiplyScalar(1.35),
       transparent: true,
       opacity: 0,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.FrontSide,
+      toneMapped: false,
+    }),
+  );
+  const auraShell = new THREE.Mesh(auraShellGeo, auraShellMat);
+  auraShell.position.y = 1.02 * scale.height;
+  auraGroup.add(auraShell);
+
+  const ringMatMid = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: auraPrimaryCol.clone().multiplyScalar(1.8),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    }),
+  );
+  const auraRingMid = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.68 * scale.width, 0.032, 8, 28)), ringMatMid);
+  auraRingMid.rotation.x = Math.PI / 2;
+  auraRingMid.position.y = 0.85 * scale.height;
+  auraGroup.add(auraRingMid);
+
+  const ringMatTop = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: auraSecondaryCol.clone().multiplyScalar(2.0),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    }),
+  );
+  const auraRingTop = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.52 * scale.width, 0.025, 8, 24)), ringMatTop);
+  auraRingTop.rotation.x = Math.PI / 2 + 0.35;
+  auraRingTop.position.y = 1.38 * scale.height;
+  auraGroup.add(auraRingTop);
+
+  // Orbiting / rising body-hugging aura particles (reduced on low-end GPUs)
+  const auraParticleCount = isLow ? 5 : quality === 'medium' ? 9 : 14;
+  const auraParticleGeo = trackGeo(new THREE.OctahedronGeometry(id === 'titan' ? 0.095 : 0.075, 0));
+  const auraParticleMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(ultSpec.particleColor).multiplyScalar(1.9),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    }),
+  );
+  const auraParticles: THREE.Mesh[] = [];
+  for (let i = 0; i < auraParticleCount; i++) {
+    const pMesh = new THREE.Mesh(auraParticleGeo, auraParticleMat);
+    pMesh.visible = false;
+    auraGroup.add(pMesh);
+    auraParticles.push(pMesh);
+  }
+
+  // Attacking limb energy glow spheres (pulse on normal, heavy, and ultimate attacks)
+  const limbGlowGeo = trackGeo(new THREE.SphereGeometry(0.2 * scale.bulk, 10, 10));
+  const limbGlowMatL = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: auraSecondaryCol.clone().multiplyScalar(2.1),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    }),
+  );
+  const fistGlowL = new THREE.Mesh(limbGlowGeo, limbGlowMatL);
+  fistGlowL.position.set(0, -0.33, 0.04);
+  leftArm.elbow.add(fistGlowL);
+
+  const limbGlowMatR = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: auraSecondaryCol.clone().multiplyScalar(2.1),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    }),
+  );
+  const fistGlowR = new THREE.Mesh(limbGlowGeo, limbGlowMatR);
+  fistGlowR.position.set(0, -0.33, 0.04);
+  rightArm.elbow.add(fistGlowR);
+
+  const limbGlowMatFoot = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: auraSecondaryCol.clone().multiplyScalar(2.1),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    }),
+  );
+  const footGlowR = new THREE.Mesh(limbGlowGeo, limbGlowMatFoot);
+  footGlowR.position.set(0, -0.4 * scale.height, 0.08);
+  rightLeg.knee.add(footGlowR);
+
+  // Ground energy base ring & burst shockwave
+  const auraGeo = trackGeo(new THREE.TorusGeometry(0.88, 0.065, 10, 32));
+  const auraMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: auraPrimaryCol.clone().multiplyScalar(2.1),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
       toneMapped: false,
     }),
   );
   const auraMesh = new THREE.Mesh(auraGeo, auraMat);
   auraMesh.rotation.x = Math.PI / 2;
-  auraMesh.position.y = 0.95;
+  auraMesh.position.y = 0.08;
   root.add(auraMesh);
+
+  const burstRingGeo = trackGeo(new THREE.TorusGeometry(1.1, 0.09, 10, 36));
+  const burstRingMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: auraSecondaryCol.clone().multiplyScalar(2.4),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    }),
+  );
+  const burstRing = new THREE.Mesh(burstRingGeo, burstRingMat);
+  burstRing.rotation.x = Math.PI / 2;
+  burstRing.position.y = 0.9;
+  root.add(burstRing);
+
+  // Soft tinted point light around charged fighter (skipped on Low quality for mobile perf)
+  let auraLight: THREE.PointLight | null = null;
+  if (!isLow) {
+    auraLight = new THREE.PointLight(ultSpec.auraSecondary, 0, 5.5, 2);
+    auraLight.position.set(0, 1.15, 0.45);
+    root.add(auraLight);
+  }
 
   // Block energy shield
   const shieldGeo = trackGeo(new THREE.BoxGeometry(0.85, 1.35, 0.08));
@@ -648,6 +804,16 @@ export function buildFighterRig(
     rightHip: rightLeg.hip,
     rightKnee: rightLeg.knee,
     auraMesh,
+    auraGroup,
+    auraShell,
+    auraRingMid,
+    auraRingTop,
+    auraParticles,
+    burstRing,
+    fistGlowL,
+    fistGlowR,
+    footGlowR,
+    auraLight,
     blockShield,
     scarfTail,
     shadowPlane,
@@ -707,7 +873,15 @@ interface PoseTarget {
   bodyRotY: number;
 }
 
-function getPose(state: AnimState, t: number, hipBaseY: number): PoseTarget {
+function getPose(
+  state: AnimState,
+  t: number,
+  hipBaseY: number,
+  fighterId: FighterId,
+  attackVariant: number,
+  specialPhase: SpecialPhase,
+  specialTimer: number,
+): PoseTarget {
   const breathe = Math.sin(t * 4.5);
   const walkSin = Math.sin(t * 9.5);
   const runSin = Math.sin(t * 14);
@@ -776,7 +950,40 @@ function getPose(state: AnimState, t: number, hipBaseY: number): PoseTarget {
       };
     case 'punch': {
       const d = ATTACK_DATA.punch;
-      const ext = t < d.startup ? t / d.startup : t < d.startup + d.active ? 1 : Math.max(0, 1 - (t - d.startup - d.active) / d.recovery);
+      const ext =
+        t < d.startup
+          ? t / d.startup
+          : t < d.startup + d.active
+            ? 1
+            : Math.max(0, 1 - (t - d.startup - d.active) / d.recovery);
+      // Variant 0: Crisp Left Jab | Variant 1: Right Straight | Variant 2: Rising Uppercut
+      if (attackVariant === 1) {
+        return {
+          ...base,
+          torsoY: 0.72 * ext,
+          torsoX: 0.18 + 0.1 * ext,
+          rShX: -1.58 * ext - 0.9 * (1 - ext),
+          rElX: -0.1 * ext - 1.45 * (1 - ext),
+          lShX: -0.92,
+          lElX: -1.8,
+          lHipX: -0.4 * ext,
+          rHipX: 0.38 * ext,
+        };
+      }
+      if (attackVariant === 2) {
+        return {
+          ...base,
+          hipsY: hipBaseY - 0.1 * (1 - ext) + 0.08 * ext,
+          torsoY: 0.58 * ext,
+          torsoX: -0.14 * ext + 0.12 * (1 - ext),
+          rShX: -2.18 * ext - 0.4 * (1 - ext),
+          rElX: -0.95 * ext - 1.55 * (1 - ext),
+          lShX: -0.85,
+          lElX: -1.75,
+          lHipX: -0.32 * ext,
+          rHipX: 0.25 * ext,
+        };
+      }
       return {
         ...base,
         torsoY: -0.58 * ext,
@@ -797,21 +1004,54 @@ function getPose(state: AnimState, t: number, hipBaseY: number): PoseTarget {
       const strike = p >= 0.3 && p < 0.62;
       return {
         ...base,
-        torsoY: windup ? -0.75 : strike ? 0.92 : 0.22,
-        torsoX: strike ? 0.32 : 0.05,
-        hipsZ: strike ? 0.18 : -0.1,
-        rShX: windup ? -0.45 : strike ? -1.65 : -0.95,
-        rShZ: windup ? 0.65 : 0.05,
-        rElX: windup ? -1.6 : strike ? -0.08 : -1.45,
+        torsoY: windup ? -0.82 : strike ? 0.98 : 0.22,
+        torsoX: strike ? 0.34 : windup ? -0.08 : 0.05,
+        hipsZ: strike ? 0.18 : -0.12,
+        rShX: windup ? -0.35 : strike ? -1.68 : -0.95,
+        rShZ: windup ? 0.72 : 0.05,
+        rElX: windup ? -1.65 : strike ? -0.06 : -1.45,
         lShX: -1.1,
         lElX: -1.85,
-        lHipX: strike ? -0.52 : -0.18,
-        rHipX: strike ? 0.52 : 0.2,
+        lHipX: strike ? -0.54 : -0.18,
+        rHipX: strike ? 0.54 : 0.2,
       };
     }
     case 'kick': {
       const d = ATTACK_DATA.kick;
-      const ext = t < d.startup ? t / d.startup : t < d.startup + d.active ? 1 : Math.max(0, 1 - (t - d.startup - d.active) / d.recovery);
+      const ext =
+        t < d.startup
+          ? t / d.startup
+          : t < d.startup + d.active
+            ? 1
+            : Math.max(0, 1 - (t - d.startup - d.active) / d.recovery);
+      // Variant 0: Front Kick | Variant 1: Side Kick | Variant 2: High Kick
+      if (attackVariant === 1) {
+        return {
+          ...base,
+          torsoX: -0.15 * ext,
+          torsoY: -0.92 * ext,
+          torsoZ: -0.26 * ext,
+          rHipX: -1.38 * ext,
+          rKneeX: 0.08 * ext + 0.3 * (1 - ext),
+          lHipX: 0.24 * ext,
+          lKneeX: 0.16,
+          lShX: -0.9,
+          rShX: -0.4,
+        };
+      }
+      if (attackVariant === 2) {
+        return {
+          ...base,
+          torsoX: -0.45 * ext,
+          torsoY: -0.68 * ext,
+          rHipX: -2.02 * ext,
+          rKneeX: 0.04 * ext + 0.28 * (1 - ext),
+          lHipX: 0.26 * ext,
+          lKneeX: 0.15,
+          lShX: -0.65,
+          rShX: -0.28,
+        };
+      }
       return {
         ...base,
         torsoX: -0.28 * ext,
@@ -831,9 +1071,9 @@ function getPose(state: AnimState, t: number, hipBaseY: number): PoseTarget {
       const spin = p < 0.68 ? Math.sin(p * Math.PI * 1.4) : 0;
       return {
         ...base,
-        bodyRotY: p < 0.72 ? p * Math.PI * 1.85 : 0,
-        torsoX: -0.42 * spin,
-        rHipX: -1.92 * Math.max(0.2, spin),
+        bodyRotY: p < 0.72 ? p * Math.PI * 1.9 : 0,
+        torsoX: -0.44 * spin,
+        rHipX: -1.96 * Math.max(0.2, spin),
         rKneeX: 0.08,
         lHipX: 0.28,
         lKneeX: 0.12,
@@ -842,21 +1082,184 @@ function getPose(state: AnimState, t: number, hipBaseY: number): PoseTarget {
       };
     }
     case 'special': {
-      const d = ATTACK_DATA.special;
-      const total = d.startup + d.active + d.recovery;
-      const p = Math.min(1, t / total);
-      const charge = p < 0.3;
+      const ult = FIGHTER_ULTIMATES[fighterId];
+      const tCharge = ult.prepDuration;
+      const tBurst = tCharge + ult.chargeDuration;
+      const tAttack = tBurst + ult.burstDuration;
+      const pAtk = Math.max(0, Math.min(1, (specialTimer - tAttack) / ult.attackDuration));
+
+      // Shared dramatic charge stance during prep / charge / burst
+      if (specialPhase === 'prep' || specialPhase === 'charge' || specialPhase === 'burst') {
+        const isBurst = specialPhase === 'burst';
+        if (fighterId === 'titan') {
+          return {
+            ...base,
+            hipsY: hipBaseY - (isBurst ? 0.02 : 0.24),
+            torsoX: isBurst ? -0.18 : 0.26,
+            torsoY: 0,
+            lShX: isBurst ? -2.4 : -0.9,
+            lShZ: isBurst ? -0.75 : -0.55,
+            rShX: isBurst ? -2.4 : -0.9,
+            rShZ: isBurst ? 0.75 : 0.55,
+            lElX: isBurst ? -0.35 : -1.5,
+            rElX: isBurst ? -0.35 : -1.5,
+            lHipX: -0.45,
+            lKneeX: 0.78,
+            rHipX: 0.42,
+            rKneeX: 0.65,
+          };
+        }
+        if (fighterId === 'shadow') {
+          return {
+            ...base,
+            hipsY: hipBaseY - (isBurst ? 0.16 : 0.3),
+            torsoX: isBurst ? 0.15 : 0.45,
+            torsoY: -0.35,
+            lShX: -0.5,
+            lShZ: -0.6,
+            rShX: -0.45,
+            rShZ: 0.6,
+            lElX: -1.65,
+            rElX: -1.65,
+            lHipX: -0.58,
+            lKneeX: 0.92,
+            rHipX: 0.48,
+            rKneeX: 0.8,
+          };
+        }
+        if (fighterId === 'nova') {
+          return {
+            ...base,
+            hipsY: hipBaseY - (isBurst ? 0.04 : 0.18),
+            torsoX: isBurst ? -0.15 : 0.18,
+            torsoY: -0.55,
+            lShX: -1.3,
+            rShX: -1.1,
+            lElX: -1.2,
+            rElX: -1.2,
+            lHipX: -0.35,
+            lKneeX: 0.65,
+            rHipX: -0.62,
+            rKneeX: 0.95,
+          };
+        }
+        // Blaze martial arts power gather
+        return {
+          ...base,
+          hipsY: hipBaseY - (isBurst ? 0.06 : 0.2),
+          torsoX: isBurst ? -0.1 : 0.28,
+          torsoY: isBurst ? -0.4 : -0.78,
+          rShX: isBurst ? -0.55 : -0.25,
+          rShZ: isBurst ? 0.85 : 0.7,
+          rElX: -1.75,
+          lShX: isBurst ? -1.45 : -1.25,
+          lElX: -1.15,
+          lHipX: -0.48,
+          lKneeX: 0.62,
+          rHipX: 0.44,
+          rKneeX: 0.48,
+        };
+      }
+
+      // Phase 4: UNIQUE ULTIMATE ATTACK ANIMATION PER FIGHTER
+      if (specialPhase === 'attack') {
+        if (fighterId === 'blaze') {
+          // BLAZE — INFERNO STRIKE: huge coiled pull-back -> full torso rotation flaming lunge punch
+          const coil = pAtk < 0.28;
+          const thrust = pAtk >= 0.28 && pAtk < 0.78;
+          return {
+            ...base,
+            hipsY: hipBaseY - (coil ? 0.14 : 0.08),
+            torsoY: coil ? -1.15 : thrust ? 1.15 : 0.35,
+            torsoX: coil ? 0.08 : thrust ? 0.42 : 0.14,
+            hipsZ: thrust ? 0.22 : -0.14,
+            rShX: coil ? -0.18 : thrust ? -1.65 : -1.05,
+            rShZ: coil ? 0.95 : 0.02,
+            rElX: coil ? -1.85 : thrust ? -0.02 : -1.2,
+            lShX: coil ? -1.25 : -0.5,
+            lElX: coil ? -1.45 : -1.7,
+            lHipX: thrust ? -0.68 : -0.28,
+            lKneeX: thrust ? 0.48 : 0.42,
+            rHipX: thrust ? 0.72 : 0.26,
+            rKneeX: 0.12,
+          };
+        }
+        if (fighterId === 'shadow') {
+          // SHADOW — SHADOW DASH: ultra-low dash -> rapid alternating shadow strikes -> aerial spinning kick finish
+          if (pAtk < 0.62) {
+            const flurry = Math.sin(pAtk * Math.PI * 10);
+            return {
+              ...base,
+              hipsY: hipBaseY - 0.2,
+              torsoX: 0.46,
+              torsoY: flurry * 0.85,
+              lShX: flurry > 0 ? -1.68 : -0.65,
+              lElX: flurry > 0 ? -0.08 : -1.55,
+              rShX: flurry < 0 ? -1.68 : -0.65,
+              rElX: flurry < 0 ? -0.08 : -1.55,
+              lHipX: -0.52,
+              lKneeX: 0.74,
+              rHipX: 0.56,
+              rKneeX: 0.35,
+            };
+          }
+          const fin = (pAtk - 0.62) / 0.38;
+          return {
+            ...base,
+            hipsY: hipBaseY + 0.24 * Math.sin(fin * Math.PI),
+            bodyRotY: fin * Math.PI * 2.1,
+            torsoX: -0.46,
+            rHipX: -1.96,
+            rKneeX: 0.06,
+            lHipX: -0.45,
+            lKneeX: 1.15,
+            lShX: -0.55,
+            rShX: -0.25,
+          };
+        }
+        if (fighterId === 'titan') {
+          // TITAN — EARTHQUAKE SMASH: overhead dual raise -> massive downward ground slam!
+          const raise = pAtk < 0.38;
+          const slam = pAtk >= 0.38 && pAtk < 0.78;
+          return {
+            ...base,
+            hipsY: hipBaseY + (raise ? 0.14 : slam ? -0.32 : -0.18),
+            torsoX: raise ? -0.36 : slam ? 0.78 : 0.32,
+            torsoY: 0,
+            rShX: raise ? -2.95 : slam ? -0.58 : -0.85,
+            rShZ: raise ? 0.22 : 0.05,
+            rElX: raise ? -0.32 : slam ? -0.22 : -0.95,
+            lShX: raise ? -2.85 : slam ? -0.65 : -0.9,
+            lShZ: raise ? -0.22 : -0.05,
+            lElX: raise ? -0.38 : slam ? -0.25 : -0.95,
+            lHipX: raise ? -0.3 : slam ? -0.78 : -0.35,
+            lKneeX: raise ? 0.45 : slam ? 1.15 : 0.55,
+            rHipX: raise ? 0.3 : slam ? 0.45 : 0.25,
+            rKneeX: raise ? 0.35 : slam ? 0.85 : 0.45,
+          };
+        }
+        // NOVA — LIGHTNING KICK: soaring 360+ spinning aerial crescent kick
+        return {
+          ...base,
+          hipsY: hipBaseY + 0.15,
+          bodyRotY: pAtk * Math.PI * 2.4,
+          bodyRotX: -0.22,
+          torsoX: -0.38,
+          torsoZ: 0.22,
+          rHipX: -2.06,
+          rKneeX: 0.04,
+          lHipX: -0.8,
+          lKneeX: 1.45,
+          lShX: -0.6,
+          rShX: -0.25,
+        };
+      }
+
+      // Phase 5: Recovery stance
       return {
         ...base,
-        hipsY: hipBaseY + (charge ? -0.14 : 0.18 * Math.sin(p * Math.PI)),
-        torsoX: charge ? 0.35 : -0.12,
-        torsoY: charge ? -0.8 : 0.6,
-        lShX: charge ? -0.4 : -1.75,
-        rShX: charge ? -0.4 : -1.75,
-        lElX: charge ? -1.9 : -0.12,
-        rElX: charge ? -1.9 : -0.12,
-        lHipX: -0.4,
-        rHipX: 0.35,
+        hipsY: hipBaseY - 0.06,
+        torsoX: 0.16,
       };
     }
     case 'block':
@@ -963,19 +1366,22 @@ export function updateFighterRig(
   const hipBaseY = 0.96 * spec.scale.height;
 
   rig.uniforms.uTime.value += dt;
-  // Boost Fresnel rim intensity dramatically during Special Attack or high energy
-  const targetRim = state.state === 'special' ? 1.55 : state.energy >= 50 ? 0.68 : 0.42;
+  const auraLvl = state.auraLevel ?? (state.state === 'special' ? 1.8 : state.energy >= 100 ? 1 : 0);
+  const timeNow = rig.uniforms.uTime.value;
+
+  // Dynamic Fresnel rim intensity scales directly with aura intensity (idle -> move -> run -> attack -> special)
+  const targetRim = 0.42 + auraLvl * 0.65;
   rig.uniforms.uRimIntensity.value = THREE.MathUtils.damp(
     rig.uniforms.uRimIntensity.value,
     targetRim,
     10,
     dt,
   );
-  rig.uniforms.uWindStrength.value = 0.8 + Math.min(1.8, Math.abs(state.vx) * 0.35);
+  rig.uniforms.uWindStrength.value = 0.8 + Math.min(2.2, Math.abs(state.vx) * 0.35 + auraLvl * 0.55);
 
   rig.root.position.set(state.x, state.y, 0);
 
-  if (!isShowcase) {
+  if (!isShowcase && rig.hasTripoModel) {
     const targetYaw = state.facing === 1 ? Math.PI / 2 : -Math.PI / 2;
     rig.bodyPivot.rotation.y = THREE.MathUtils.damp(rig.bodyPivot.rotation.y, targetYaw, 18, dt);
   }
@@ -985,22 +1391,39 @@ export function updateFighterRig(
   rig.shadowPlane.scale.set(shadowScale, shadowScale, 1);
 
   if (!rig.hasTripoModel) {
-    const pose = getPose(state.state, state.stateTime, hipBaseY);
+    const pose = getPose(
+      state.state,
+      state.stateTime,
+      hipBaseY,
+      rig.id,
+      state.attackVariant || 0,
+      state.specialPhase || 'none',
+      state.specialTimer || 0,
+    );
     const k =
       state.state === 'punch' ||
       state.state === 'heavy_punch' ||
       state.state === 'kick' ||
       state.state === 'heavy_kick' ||
       state.state === 'special'
-        ? 26
+        ? 28
         : 14;
 
     rig.hips.position.y = THREE.MathUtils.damp(rig.hips.position.y, pose.hipsY, k, dt);
     rig.hips.rotation.z = THREE.MathUtils.damp(rig.hips.rotation.z, pose.hipsZ, k, dt);
     rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, pose.bodyRotX, k, dt);
     if (!isShowcase) {
-      const spinTarget = (state.facing === 1 ? Math.PI / 2 : -Math.PI / 2) + pose.bodyRotY;
-      rig.bodyPivot.rotation.y = THREE.MathUtils.damp(rig.bodyPivot.rotation.y, spinTarget, k, dt);
+      const baseYaw = state.facing === 1 ? Math.PI / 2 : -Math.PI / 2;
+      if (Math.abs(pose.bodyRotY) > 0.001) {
+        const spinTarget = baseYaw + pose.bodyRotY;
+        rig.bodyPivot.rotation.y = THREE.MathUtils.damp(rig.bodyPivot.rotation.y, spinTarget, k, dt);
+      } else {
+        // Shortest-angle return to base facing so Nova/Shadow never unwind backwards after a spin
+        let diff = baseYaw - rig.bodyPivot.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        rig.bodyPivot.rotation.y = baseYaw - diff * Math.exp(-18 * dt);
+      }
     }
 
     rig.torso.rotation.x = THREE.MathUtils.damp(rig.torso.rotation.x, pose.torsoX, k, dt);
@@ -1021,22 +1444,142 @@ export function updateFighterRig(
     rig.rightHip.rotation.x = THREE.MathUtils.damp(rig.rightHip.rotation.x, pose.rHipX, k, dt);
     rig.rightKnee.rotation.x = THREE.MathUtils.damp(rig.rightKnee.rotation.x, pose.rKneeX, k, dt);
 
+    // Shadow brief stealth vanish compress during Shadow Dash charge -> burst
+    const shadowStealth =
+      rig.id === 'shadow' &&
+      state.state === 'special' &&
+      (state.specialPhase === 'burst' || (state.specialPhase === 'attack' && state.specialTimer < 0.86));
+    const targetScale = shadowStealth ? 0.78 : 1.0;
+    rig.hips.scale.setScalar(THREE.MathUtils.damp(rig.hips.scale.x, targetScale, 20, dt));
+
     if (rig.scarfTail) {
-      rig.scarfTail.rotation.x = Math.sin(state.stateTime * 7.5) * 0.16 + Math.abs(state.vx) * 0.06;
+      rig.scarfTail.rotation.x =
+        Math.sin(state.stateTime * 7.5) * 0.16 + Math.abs(state.vx) * 0.06 + auraLvl * 0.08;
       rig.scarfTail.rotation.y = Math.cos(state.stateTime * 5.2) * 0.1;
     }
   } else {
-    // Simple breathing/lunge motion for imported un-rigged GLB static Tripo meshes
     rig.tripoHolder.position.y = Math.abs(Math.sin(state.stateTime * 4.5)) * 0.03;
     rig.bodyPivot.rotation.x = state.state === 'ko' ? -Math.PI / 2 : 0;
   }
 
+  // FULL-BODY DYNAMIC ENERGY AURA ANIMATION (reacts to idle, move, run, attack, heavy, special!)
+  const pulseSpeed = 4.5 + auraLvl * 4.2;
+  const pulse = 1 + Math.sin(timeNow * pulseSpeed) * (0.04 + auraLvl * 0.04);
+
+  const shellMat = rig.auraShell.material as THREE.MeshBasicMaterial;
+  const targetShellOp = auraLvl > 0.02 ? Math.min(0.42, 0.12 * auraLvl) : 0;
+  shellMat.opacity = THREE.MathUtils.damp(shellMat.opacity, targetShellOp, 10, dt);
+  rig.auraShell.scale.set(pulse * (0.94 + auraLvl * 0.08), pulse, pulse * (0.94 + auraLvl * 0.08));
+  rig.auraShell.visible = shellMat.opacity > 0.01;
+
+  const midMat = rig.auraRingMid.material as THREE.MeshBasicMaterial;
+  midMat.opacity = THREE.MathUtils.damp(midMat.opacity, auraLvl > 0.05 ? Math.min(0.75, 0.34 * auraLvl) : 0, 10, dt);
+  rig.auraRingMid.rotation.z += dt * (2.2 + auraLvl * 3.8);
+  rig.auraRingMid.rotation.y = Math.sin(timeNow * 2.4) * 0.35;
+  rig.auraRingMid.scale.setScalar(0.95 + auraLvl * 0.1 + Math.sin(timeNow * 7) * 0.06);
+  rig.auraRingMid.visible = midMat.opacity > 0.01;
+
+  const topMat = rig.auraRingTop.material as THREE.MeshBasicMaterial;
+  topMat.opacity = THREE.MathUtils.damp(topMat.opacity, auraLvl > 0.05 ? Math.min(0.68, 0.28 * auraLvl) : 0, 10, dt);
+  rig.auraRingTop.rotation.z -= dt * (3.0 + auraLvl * 4.5);
+  rig.auraRingTop.scale.setScalar(0.9 + auraLvl * 0.12 + Math.cos(timeNow * 8.5) * 0.05);
+  rig.auraRingTop.visible = topMat.opacity > 0.01;
+
+  // Orbiting rising energy sparks wrapping around head-to-feet
+  const count = rig.auraParticles.length;
+  if (count > 0) {
+    const pMat = rig.auraParticles[0].material as THREE.MeshBasicMaterial;
+    pMat.opacity = THREE.MathUtils.damp(pMat.opacity, auraLvl > 0.05 ? Math.min(0.95, 0.55 * auraLvl) : 0, 10, dt);
+    const vis = pMat.opacity > 0.02;
+    const speed = 1.6 + auraLvl * 1.9;
+    for (let i = 0; i < count; i++) {
+      const pm = rig.auraParticles[i];
+      pm.visible = vis;
+      if (!vis) continue;
+      const phase = ((timeNow * speed * 0.45 + i / count) % 1);
+      const angle = timeNow * speed + (i * Math.PI * 2) / count;
+      const rad = (0.48 + Math.sin(phase * Math.PI) * 0.26) * (0.95 + auraLvl * 0.14);
+      pm.position.set(
+        Math.cos(angle) * rad,
+        0.15 + phase * 1.95 * spec.scale.height,
+        Math.sin(angle) * rad,
+      );
+      pm.rotation.set(timeNow * 4 + i, timeNow * 3 + i, 0);
+      pm.scale.setScalar((1 - phase) * (0.65 + auraLvl * 0.4));
+    }
+  }
+
+  // Attack-limb energy flare (arm/foot lights up during attacks & ultimates!)
+  const isPunching = state.state === 'punch' || state.state === 'heavy_punch';
+  const isKicking = state.state === 'kick' || state.state === 'heavy_kick' || state.state === 'jump_attack';
+  const isUlt = state.state === 'special';
+  const lFistOp =
+    isUlt && (rig.id === 'blaze' || rig.id === 'titan' || rig.id === 'shadow')
+      ? 0.92
+      : isPunching && (state.attackVariant === 0 || state.state === 'heavy_punch') && auraLvl > 0.1
+        ? 0.65
+        : 0;
+  const rFistOp =
+    isUlt && (rig.id === 'blaze' || rig.id === 'titan' || rig.id === 'shadow')
+      ? 0.96
+      : isPunching && auraLvl > 0.1
+        ? 0.72
+        : 0;
+  const rFootOp =
+    isUlt && (rig.id === 'nova' || rig.id === 'shadow')
+      ? 0.96
+      : isKicking && auraLvl > 0.1
+        ? 0.75
+        : 0;
+
+  (rig.fistGlowL.material as THREE.MeshBasicMaterial).opacity = THREE.MathUtils.damp(
+    (rig.fistGlowL.material as THREE.MeshBasicMaterial).opacity,
+    lFistOp,
+    18,
+    dt,
+  );
+  (rig.fistGlowR.material as THREE.MeshBasicMaterial).opacity = THREE.MathUtils.damp(
+    (rig.fistGlowR.material as THREE.MeshBasicMaterial).opacity,
+    rFistOp,
+    18,
+    dt,
+  );
+  (rig.footGlowR.material as THREE.MeshBasicMaterial).opacity = THREE.MathUtils.damp(
+    (rig.footGlowR.material as THREE.MeshBasicMaterial).opacity,
+    rFootOp,
+    18,
+    dt,
+  );
+
+  // Ground aura ring
   const auraMat = rig.auraMesh.material as THREE.MeshBasicMaterial;
-  const targetAuraOpacity = state.state === 'special' ? 0.92 : state.energy >= 50 ? 0.24 : 0;
+  const targetAuraOpacity = auraLvl > 0.05 ? Math.min(0.88, 0.42 * auraLvl) : 0;
   auraMat.opacity = THREE.MathUtils.damp(auraMat.opacity, targetAuraOpacity, 12, dt);
-  const auraScale = state.state === 'special' ? 1.25 + Math.sin(state.stateTime * 22) * 0.35 : 0.92;
+  const auraScale = auraLvl > 0.05 ? 0.92 + auraLvl * 0.22 + Math.sin(timeNow * 14) * 0.08 : 0.8;
   rig.auraMesh.scale.set(auraScale, auraScale, 1);
-  rig.auraMesh.position.y = state.state === 'special' ? 1.05 : 0.15;
+
+  // Burst shockwave ring (explodes outward during Special Burst and Titan Earthquake Smash impact)
+  const burstMat = rig.burstRing.material as THREE.MeshBasicMaterial;
+  const ultSpec = FIGHTER_ULTIMATES[rig.id];
+  const titanAttackStart = ultSpec.prepDuration + ultSpec.chargeDuration + ultSpec.burstDuration;
+  const titanAtkP = (state.specialTimer - titanAttackStart) / ultSpec.attackDuration;
+  const isBursting = state.specialPhase === 'burst';
+  const isTitanSlam = rig.id === 'titan' && state.specialPhase === 'attack' && titanAtkP >= 0.44;
+  if (isBursting || isTitanSlam) {
+    burstMat.opacity = THREE.MathUtils.damp(burstMat.opacity, 0.92, 22, dt);
+    const expand = 1.0 + (isTitanSlam ? 2.8 : 2.1) * Math.abs(Math.sin(state.specialTimer * 10));
+    rig.burstRing.scale.set(expand, expand, 1);
+    rig.burstRing.position.y = isTitanSlam ? 0.12 : 0.95;
+  } else {
+    burstMat.opacity = THREE.MathUtils.damp(burstMat.opacity, 0, 12, dt);
+    rig.burstRing.scale.setScalar(0.85);
+  }
+
+  // Soft dynamic tinted lighting around fighter
+  if (rig.auraLight) {
+    const targetLight = auraLvl > 0.05 ? auraLvl * (state.state === 'special' ? 4.8 : 2.2) : 0;
+    rig.auraLight.intensity = THREE.MathUtils.damp(rig.auraLight.intensity, targetLight, 10, dt);
+  }
 
   const shieldMat = rig.blockShield.material as THREE.MeshBasicMaterial;
   shieldMat.opacity = THREE.MathUtils.damp(shieldMat.opacity, state.state === 'block' ? 0.38 : 0, 18, dt);

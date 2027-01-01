@@ -3,10 +3,12 @@ import {
   ArenaId,
   ATTACK_DATA,
   AttackType,
+  AuraIntensityState,
   BLOCK_DAMAGE_FACTOR,
   CombatEvent,
   DifficultyLevel,
   EMPTY_INPUT,
+  FIGHTER_ULTIMATES,
   FIGHTERS,
   FighterId,
   FighterRuntimeInput,
@@ -25,6 +27,8 @@ export interface EngineConfig {
   mode: 'practice' | 'cpu' | 'online' | 'local2p';
   p1Fighter: FighterId;
   p2Fighter: FighterId;
+  p1Name?: string;
+  p2Name?: string;
   arenaId: ArenaId;
   difficulty: DifficultyLevel;
   roundTimeSeconds: number;
@@ -47,6 +51,10 @@ export class CombatEngine {
   public lastHitTimer = 0;
   public practiceDamageTotal = 0;
   public hitstopTimer = 0;
+  public burstFlashTimer = 0;
+  public burstFlashColor: string | null = null;
+  public activeUltimateBanner: { fighterId: FighterId; title: string; playerName: string } | null = null;
+  public ultimateBannerTimer = 0;
   public config: EngineConfig;
 
   private prevP1: FighterRuntimeInput = { ...EMPTY_INPUT };
@@ -54,11 +62,19 @@ export class CombatEngine {
   private aiDecisionTimer = 0;
   private aiCachedInput: FighterRuntimeInput = { ...EMPTY_INPUT };
   private lastAnnouncedCountdown = -1;
+  private p1ComboChainTimer = 0;
+  private p2ComboChainTimer = 0;
+  private p1SpecialBuffer = 0;
+  private p2SpecialBuffer = 0;
 
   constructor(config: EngineConfig) {
     this.config = { ...config };
-    this.p1 = this.createFighterState(config.p1Fighter, -2.5, 1);
-    this.p2 = this.createFighterState(config.p2Fighter, 2.5, -1);
+    const p1Name = config.p1Name || 'PLAYER 1';
+    const p2Name =
+      config.p2Name ||
+      (config.mode === 'cpu' ? 'CPU' : config.mode === 'practice' ? 'TRAINING DUMMY' : 'PLAYER 2');
+    this.p1 = this.createFighterState(config.p1Fighter, p1Name, -2.5, 1, config.mode === 'practice' ? 35 : 0);
+    this.p2 = this.createFighterState(config.p2Fighter, p2Name, 2.5, -1, 0);
     this.timer = config.roundTimeSeconds;
     if (config.mode === 'practice') {
       this.phase = 'fighting';
@@ -72,9 +88,34 @@ export class CombatEngine {
     }
   }
 
-  private createFighterState(id: FighterId, x: number, facing: 1 | -1): FighterState {
+  public setPlayerNames(p1Name: string, p2Name?: string): void {
+    this.p1.playerName = p1Name;
+    this.config.p1Name = p1Name;
+    if (p2Name !== undefined) {
+      this.p2.playerName = p2Name;
+      this.config.p2Name = p2Name;
+    }
+  }
+
+  /**
+   * Queues a Special Ability press so very fast touch/keyboard taps between frames
+   * or slightly before landing/recovery are never lost.
+   */
+  public queueSpecial(slot: 1 | 2): void {
+    if (slot === 1) this.p1SpecialBuffer = 0.32;
+    else this.p2SpecialBuffer = 0.32;
+  }
+
+  private createFighterState(
+    id: FighterId,
+    playerName: string,
+    x: number,
+    facing: 1 | -1,
+    initialEnergy = 0,
+  ): FighterState {
     return {
       id,
+      playerName,
       x,
       y: 0,
       vx: 0,
@@ -82,11 +123,19 @@ export class CombatEngine {
       facing,
       health: MAX_HEALTH,
       displayHealth: MAX_HEALTH,
-      energy: 25,
+      energy: initialEnergy,
+      energyReady: initialEnergy >= MAX_ENERGY,
       state: 'idle',
       stateTime: 0,
       activeAttack: null,
+      attackVariant: 0,
       attackHitApplied: false,
+      specialHitsApplied: 0,
+      specialPhase: 'none',
+      specialTimer: 0,
+      specialDuration: 0,
+      auraIntensity: initialEnergy >= MAX_ENERGY ? 'idle' : 'off',
+      auraLevel: initialEnergy >= MAX_ENERGY ? 1 : 0,
       attackCooldown: 0,
       hitstun: 0,
       comboCount: 0,
@@ -106,6 +155,7 @@ export class CombatEngine {
     this.p1.state = 'idle';
     this.p1.stateTime = 0;
     this.p1.activeAttack = null;
+    this.p1.specialPhase = 'none';
     this.p1.hitstun = 0;
 
     this.p2.x = 2.5;
@@ -116,14 +166,24 @@ export class CombatEngine {
     this.p2.state = 'idle';
     this.p2.stateTime = 0;
     this.p2.activeAttack = null;
+    this.p2.specialPhase = 'none';
     this.p2.hitstun = 0;
+    this.burstFlashTimer = 0;
+    this.burstFlashColor = null;
+    this.activeUltimateBanner = null;
   }
 
   public restartMatch(): void {
-    const p1Id = this.config.p1Fighter;
-    const p2Id = this.config.p2Fighter;
-    this.p1 = this.createFighterState(p1Id, -2.5, 1);
-    this.p2 = this.createFighterState(p2Id, 2.5, -1);
+    const p1Name = this.p1.playerName;
+    const p2Name = this.p2.playerName;
+    this.p1 = this.createFighterState(
+      this.config.p1Fighter,
+      p1Name,
+      -2.5,
+      1,
+      this.config.mode === 'practice' ? 35 : 0,
+    );
+    this.p2 = this.createFighterState(this.config.p2Fighter, p2Name, 2.5, -1, 0);
     this.round = 1;
     this.timer = this.config.roundTimeSeconds;
     this.winner = null;
@@ -131,6 +191,12 @@ export class CombatEngine {
     this.lastHitText = '';
     this.lastHitTimer = 0;
     this.hitstopTimer = 0;
+    this.burstFlashTimer = 0;
+    this.burstFlashColor = null;
+    this.activeUltimateBanner = null;
+    this.ultimateBannerTimer = 0;
+    this.p1SpecialBuffer = 0;
+    this.p2SpecialBuffer = 0;
     this.lastAnnouncedCountdown = -1;
     if (this.config.mode === 'practice') {
       this.phase = 'fighting';
@@ -146,8 +212,12 @@ export class CombatEngine {
   public startNextRound(): void {
     const p1Wins = this.p1.roundsWon;
     const p2Wins = this.p2.roundsWon;
-    this.p1 = this.createFighterState(this.config.p1Fighter, -2.5, 1);
-    this.p2 = this.createFighterState(this.config.p2Fighter, 2.5, -1);
+    const p1Name = this.p1.playerName;
+    const p2Name = this.p2.playerName;
+    const p1CarryEnergy = Math.min(40, this.p1.energy * 0.4);
+    const p2CarryEnergy = Math.min(40, this.p2.energy * 0.4);
+    this.p1 = this.createFighterState(this.config.p1Fighter, p1Name, -2.5, 1, p1CarryEnergy);
+    this.p2 = this.createFighterState(this.config.p2Fighter, p2Name, 2.5, -1, p2CarryEnergy);
     this.p1.roundsWon = p1Wins;
     this.p2.roundsWon = p2Wins;
     this.round += 1;
@@ -155,6 +225,11 @@ export class CombatEngine {
     this.phase = 'countdown';
     this.countdownTimer = 3.2;
     this.countdownValue = 3;
+    this.burstFlashTimer = 0;
+    this.burstFlashColor = null;
+    this.activeUltimateBanner = null;
+    this.p1SpecialBuffer = 0;
+    this.p2SpecialBuffer = 0;
     this.lastAnnouncedCountdown = -1;
     this.statusBanner = `ROUND ${this.round}`;
   }
@@ -167,11 +242,20 @@ export class CombatEngine {
     const events: CombatEvent[] = [];
     const safeDt = Math.min(0.05, Math.max(0.001, dt));
 
-    // Smooth trailing health bar animation even during hitstop/pause
+    // Smooth visual bars & flash timers even during hitstop/pause
     this.p1.displayHealth += (this.p1.health - this.p1.displayHealth) * Math.min(1, safeDt * 6);
     this.p2.displayHealth += (this.p2.health - this.p2.displayHealth) * Math.min(1, safeDt * 6);
     this.p1.damageFlash = Math.max(0, this.p1.damageFlash - safeDt * 4.5);
     this.p2.damageFlash = Math.max(0, this.p2.damageFlash - safeDt * 4.5);
+
+    if (this.burstFlashTimer > 0) {
+      this.burstFlashTimer = Math.max(0, this.burstFlashTimer - safeDt);
+      if (this.burstFlashTimer === 0) this.burstFlashColor = null;
+    }
+    if (this.ultimateBannerTimer > 0) {
+      this.ultimateBannerTimer = Math.max(0, this.ultimateBannerTimer - safeDt);
+      if (this.ultimateBannerTimer === 0) this.activeUltimateBanner = null;
+    }
     if (this.lastHitTimer > 0) {
       this.lastHitTimer = Math.max(0, this.lastHitTimer - safeDt);
       if (this.lastHitTimer === 0) this.lastHitText = '';
@@ -210,6 +294,8 @@ export class CombatEngine {
       this.p2.stateTime += safeDt;
       this.applyGravityAndBounds(this.p1, safeDt, events);
       this.applyGravityAndBounds(this.p2, safeDt, events);
+      this.updateAuraIntensity(this.p1, safeDt);
+      this.updateAuraIntensity(this.p2, safeDt);
       if (this.roundOverTimer <= 0) {
         if (
           this.p1.roundsWon >= this.config.roundsToWin ||
@@ -217,7 +303,8 @@ export class CombatEngine {
         ) {
           this.phase = 'match_over';
           this.winner = this.p1.roundsWon > this.p2.roundsWon ? 1 : 2;
-          this.statusBanner = `${this.winner === 1 ? FIGHTERS[this.p1.id].name : FIGHTERS[this.p2.id].name} WINS`;
+          const winFighter = this.winner === 1 ? this.p1 : this.p2;
+          this.statusBanner = `${winFighter.playerName} WINS`;
           events.push({ type: 'victory', x: 0, y: 1.5 });
         } else {
           this.startNextRound();
@@ -229,6 +316,8 @@ export class CombatEngine {
     if (this.phase === 'match_over') {
       this.p1.stateTime += safeDt;
       this.p2.stateTime += safeDt;
+      this.updateAuraIntensity(this.p1, safeDt);
+      this.updateAuraIntensity(this.p2, safeDt);
       return events;
     }
 
@@ -237,6 +326,13 @@ export class CombatEngine {
       this.timer = Math.max(0, this.timer - safeDt);
     }
 
+    this.p1ComboChainTimer = Math.max(0, this.p1ComboChainTimer - safeDt);
+    this.p2ComboChainTimer = Math.max(0, this.p2ComboChainTimer - safeDt);
+    this.p1SpecialBuffer = Math.max(0, this.p1SpecialBuffer - safeDt);
+    this.p2SpecialBuffer = Math.max(0, this.p2SpecialBuffer - safeDt);
+
+    if (rawP1Input.special && !this.prevP1.special) this.p1SpecialBuffer = 0.32;
+
     const p2Input =
       this.config.mode === 'cpu'
         ? this.computeAI(safeDt)
@@ -244,7 +340,9 @@ export class CombatEngine {
           ? EMPTY_INPUT
           : rawP2Input;
 
-    // Maintain facing when both fighters are grounded and idle/moving
+    if (p2Input.special && !this.prevP2.special) this.p2SpecialBuffer = 0.32;
+
+    // Maintain facing when both fighters are grounded and neutral
     if (!this.p1.activeAttack && this.p1.y === 0 && this.p1.health > 0) {
       this.p1.facing = this.p2.x >= this.p1.x ? 1 : -1;
     }
@@ -259,6 +357,9 @@ export class CombatEngine {
     this.checkAttackHit(this.p1, this.p2, 1, events);
     this.checkAttackHit(this.p2, this.p1, 2, events);
 
+    this.updateAuraIntensity(this.p1, safeDt);
+    this.updateAuraIntensity(this.p2, safeDt);
+
     // Practice unlimited health options
     if (this.config.mode === 'practice') {
       if (this.config.practiceOptions.unlimitedPlayerHealth && this.p1.health < MAX_HEALTH) {
@@ -268,7 +369,6 @@ export class CombatEngine {
         this.p2.health = Math.min(MAX_HEALTH, this.p2.health + safeDt * 65);
       }
     } else {
-      // Check K.O. or time out
       if (this.p1.health <= 0 || this.p2.health <= 0 || this.timer <= 0) {
         this.finishRound(events);
       }
@@ -277,6 +377,50 @@ export class CombatEngine {
     this.prevP1 = { ...rawP1Input };
     this.prevP2 = { ...p2Input };
     return events;
+  }
+
+  private addEnergy(f: FighterState, amount: number, slot: 1 | 2, events: CombatEvent[]): void {
+    const wasReady = f.energy >= MAX_ENERGY;
+    const next = Math.min(MAX_ENERGY, f.energy + Math.round(amount));
+    f.energy = next >= MAX_ENERGY - 0.5 ? MAX_ENERGY : Math.max(0, next);
+    const nowReady = f.energy >= MAX_ENERGY;
+    f.energyReady = nowReady;
+    if (!wasReady && nowReady) {
+      events.push({ type: 'energy_ready', x: f.x, y: f.y + 1.2, attacker: slot, fighterId: f.id });
+    }
+  }
+
+  private updateAuraIntensity(f: FighterState, dt: number): void {
+    let targetState: AuraIntensityState = 'off';
+    let targetLevel = 0;
+
+    if (f.specialPhase !== 'none' && f.specialPhase !== 'recovery') {
+      targetState = 'special';
+      targetLevel = f.specialPhase === 'burst' ? 2.2 : f.specialPhase === 'attack' ? 1.85 : 1.55;
+    } else if (f.specialPhase === 'recovery') {
+      targetState = 'idle';
+      targetLevel = 0.25;
+    } else if (f.energy >= MAX_ENERGY && f.health > 0) {
+      if (f.state === 'heavy_punch' || f.state === 'heavy_kick') {
+        targetState = 'heavy';
+        targetLevel = 1.4;
+      } else if (f.state === 'punch' || f.state === 'kick' || f.state === 'jump_attack') {
+        targetState = 'attack';
+        targetLevel = 1.25;
+      } else if (f.state === 'run') {
+        targetState = 'run';
+        targetLevel = 1.28;
+      } else if (f.state === 'walk' || f.state === 'back' || f.state === 'jump') {
+        targetState = 'move';
+        targetLevel = 1.1;
+      } else {
+        targetState = 'idle';
+        targetLevel = 0.92;
+      }
+    }
+
+    f.auraIntensity = targetState;
+    f.auraLevel += (targetLevel - f.auraLevel) * Math.min(1, dt * (targetLevel > f.auraLevel ? 10 : 5));
   }
 
   private updateFighter(
@@ -298,7 +442,14 @@ export class CombatEngine {
 
     if (f.health <= 0) {
       f.state = 'ko';
+      f.specialPhase = 'none';
       this.applyGravityAndBounds(f, dt, events);
+      return;
+    }
+
+    // Active 5-phase Special Ability cinematic sequence (locks normal inputs!)
+    if (f.activeAttack === 'special' && f.specialPhase !== 'none') {
+      this.updateSpecialSequence(f, opp, dt, slot, events);
       return;
     }
 
@@ -306,14 +457,24 @@ export class CombatEngine {
     if (f.hitstun > 0) {
       f.hitstun = Math.max(0, f.hitstun - dt);
       f.activeAttack = null;
+      f.specialPhase = 'none';
       f.vx *= Math.pow(0.08, dt);
       f.state = Math.abs(f.vx) > 4.2 ? 'knockback' : 'hit';
       this.applyGravityAndBounds(f, dt, events);
       return;
     }
 
-    // Currently executing an attack animation
+    const hasBufferedSpecial = slot === 1 ? this.p1SpecialBuffer > 0 : this.p2SpecialBuffer > 0;
+    const wantsSpecial = (hasBufferedSpecial || (input.special && !prev.special)) && f.energy >= MAX_ENERGY;
+
+    // Normal attack execution (allow cancelling into Special Ability at 100% energy!)
     if (f.activeAttack) {
+      if (wantsSpecial && f.y <= 0.12) {
+        if (slot === 1) this.p1SpecialBuffer = 0;
+        else this.p2SpecialBuffer = 0;
+        this.startSpecialSequence(f, opp, slot, events);
+        return;
+      }
       const data = ATTACK_DATA[f.activeAttack];
       const totalDuration = data.startup + data.active + data.recovery;
       f.vx *= Math.pow(0.06, dt);
@@ -327,8 +488,15 @@ export class CombatEngine {
       return;
     }
 
-    // Edge-triggered attacks (no infinite spam holding button)
-    const pressedSpecial = input.special && !prev.special && f.energy >= ATTACK_DATA.special.energyCost;
+    // Special Ability takes top priority whenever energy is 100% (even overriding block or ending cooldown)
+    if (wantsSpecial && f.y <= 0.12) {
+      if (slot === 1) this.p1SpecialBuffer = 0;
+      else this.p2SpecialBuffer = 0;
+      this.startSpecialSequence(f, opp, slot, events);
+      return;
+    }
+
+    // Edge-triggered standard attacks
     const pressedHeavyKick = input.heavyKick && !prev.heavyKick;
     const pressedHeavyPunch = input.heavyPunch && !prev.heavyPunch;
     const pressedKick = input.kick && !prev.kick;
@@ -336,34 +504,29 @@ export class CombatEngine {
 
     if (f.attackCooldown <= 0) {
       if (f.y > 0.08 && (pressedPunch || pressedKick || pressedHeavyPunch || pressedHeavyKick)) {
-        this.startAttack(f, 'jump_attack', slot, events);
+        this.startAttack(f, 'jump_attack', slot);
         this.applyGravityAndBounds(f, dt, events);
         return;
       }
       if (f.y <= 0.02) {
-        if (pressedSpecial) {
-          f.energy = Math.max(0, f.energy - ATTACK_DATA.special.energyCost);
-          f.vx = f.facing * 2.2;
-          this.startAttack(f, 'special', slot, events);
-          events.push({ type: 'special', x: f.x, y: 1.1, attacker: slot });
-          return;
-        }
         if (pressedHeavyKick) {
-          f.vx = f.facing * 1.4;
-          this.startAttack(f, 'heavy_kick', slot, events);
+          f.vx = f.facing * 1.65;
+          this.startAttack(f, 'heavy_kick', slot);
           return;
         }
         if (pressedHeavyPunch) {
-          f.vx = f.facing * 1.6;
-          this.startAttack(f, 'heavy_punch', slot, events);
+          f.vx = f.facing * 1.75;
+          this.startAttack(f, 'heavy_punch', slot);
           return;
         }
         if (pressedKick) {
-          this.startAttack(f, 'kick', slot, events);
+          f.vx = f.facing * 0.6;
+          this.startAttack(f, 'kick', slot);
           return;
         }
         if (pressedPunch) {
-          this.startAttack(f, 'punch', slot, events);
+          f.vx = f.facing * 0.55;
+          this.startAttack(f, 'punch', slot);
           return;
         }
       }
@@ -385,14 +548,14 @@ export class CombatEngine {
       events.push({ type: 'jump', x: f.x, y: 0.1 });
     }
 
-    // Horizontal movement
-    const moveDir = Math.abs(input.moveX) > 0.15 ? Math.sign(input.moveX) : 0;
+    // Horizontal movement (supports diagonal jump + move smoothly)
+    const moveDir = Math.abs(input.moveX) > 0.14 ? Math.sign(input.moveX) : 0;
     const isForward = moveDir === f.facing;
     if (moveDir !== 0) {
       const speedFactor = isForward ? 1.0 : 0.78;
-      f.vx = moveDir * spec.moveSpeed * speedFactor * Math.min(1, Math.abs(input.moveX) + 0.15);
+      f.vx = moveDir * spec.moveSpeed * speedFactor * Math.min(1, Math.abs(input.moveX) + 0.16);
       if (f.y <= 0.02) {
-        f.state = isForward ? (Math.abs(input.moveX) > 0.85 ? 'run' : 'walk') : 'back';
+        f.state = isForward ? (Math.abs(input.moveX) > 0.78 ? 'run' : 'walk') : 'back';
       }
     } else {
       f.vx *= Math.pow(0.002, dt);
@@ -405,18 +568,159 @@ export class CombatEngine {
     this.applyGravityAndBounds(f, dt, events);
   }
 
-  private startAttack(
+  private startSpecialSequence(
     f: FighterState,
-    attack: AttackType,
-    _slot: 1 | 2,
-    _events: CombatEvent[],
+    opp: FighterState,
+    slot: 1 | 2,
+    events: CombatEvent[],
   ): void {
+    const ult = FIGHTER_ULTIMATES[f.id];
+    // Always snap facing toward opponent when launching the ultimate
+    f.facing = opp.x >= f.x ? 1 : -1;
+    f.activeAttack = 'special';
+    f.state = 'special';
+    f.stateTime = 0;
+    f.specialPhase = 'prep';
+    f.specialTimer = 0;
+    f.specialDuration =
+      ult.prepDuration + ult.chargeDuration + ult.burstDuration + ult.attackDuration + ult.recoveryDuration;
+    f.attackHitApplied = false;
+    f.specialHitsApplied = 0;
+    f.hitstun = 0;
+    f.vx = 0;
+    f.attackCooldown = f.specialDuration * 0.96;
+    this.activeUltimateBanner = {
+      fighterId: f.id,
+      title: ult.name,
+      playerName: f.playerName,
+    };
+    this.ultimateBannerTimer = f.specialDuration;
+    events.push({ type: 'special', x: f.x, y: 1.2, attacker: slot, fighterId: f.id });
+  }
+
+  private updateSpecialSequence(
+    f: FighterState,
+    opp: FighterState,
+    dt: number,
+    slot: 1 | 2,
+    events: CombatEvent[],
+  ): void {
+    const ult = FIGHTER_ULTIMATES[f.id];
+    f.specialTimer += dt;
+    const t = f.specialTimer;
+
+    const tCharge = ult.prepDuration;
+    const tBurst = tCharge + ult.chargeDuration;
+    const tAttack = tBurst + ult.burstDuration;
+    const tRecovery = tAttack + ult.attackDuration;
+
+    // PHASE 1: PREP (re-track opponent so jump-overs don't whiff)
+    if (t < tCharge) {
+      f.specialPhase = 'prep';
+      f.facing = opp.x >= f.x ? 1 : -1;
+      f.vx *= Math.pow(0.04, dt);
+    }
+    // PHASE 2: CHARGE
+    else if (t < tBurst) {
+      if (f.specialPhase !== 'charge') {
+        f.specialPhase = 'charge';
+        events.push({ type: 'special_charge', x: f.x, y: 1.2, attacker: slot, fighterId: f.id });
+      }
+      f.facing = opp.x >= f.x ? 1 : -1;
+      f.vx *= Math.pow(0.04, dt);
+    }
+    // PHASE 3: ENERGY BURST
+    else if (t < tAttack) {
+      if (f.specialPhase !== 'burst') {
+        f.specialPhase = 'burst';
+        f.facing = opp.x >= f.x ? 1 : -1;
+        this.burstFlashTimer = 0.24;
+        this.burstFlashColor = ult.auraSecondary;
+        events.push({ type: 'special_burst', x: f.x, y: 1.15, attacker: slot, fighterId: f.id });
+      }
+      f.vx *= Math.pow(0.04, dt);
+    }
+    // PHASE 4: UNIQUE ULTIMATE ATTACK MOTION
+    else if (t < tRecovery) {
+      const atkT = t - tAttack;
+      const p = Math.max(0, Math.min(1, atkT / ult.attackDuration));
+      if (f.specialPhase !== 'attack') {
+        f.specialPhase = 'attack';
+        f.facing = opp.x >= f.x ? 1 : -1;
+        events.push({ type: 'special_ultimate', x: f.x, y: 1.1, attacker: slot, fighterId: f.id });
+        // Distinct per-fighter launch physics
+        if (f.id === 'nova' && f.y <= 0.05) {
+          f.vy = 9.0; // soaring spinning crescent kick
+        } else if (f.id === 'titan' && f.y <= 0.05) {
+          f.vy = 4.2; // heavy leap before smashing the ground
+        }
+      }
+
+      // Smoothly drain energy meter down to 0% as the ultimate unleashes
+      f.energy = Math.max(0, Math.round(MAX_ENERGY * (1 - p)));
+      f.energyReady = false;
+
+      const distToOpp = Math.abs(opp.x - f.x);
+      const dirToOpp = opp.x >= f.x ? 1 : -1;
+      if (f.id === 'blaze') {
+        // Inferno Strike: explosive forward flaming punch lunge that closes mid-screen gaps
+        const lungeSpeed = Math.min(13.5, Math.max(7.2, distToOpp * 3.1));
+        f.vx = p < 0.58 && distToOpp > 1.25 ? dirToOpp * lungeSpeed : f.vx * Math.pow(0.05, dt);
+      } else if (f.id === 'shadow') {
+        // Shadow Dash: ultra-fast ninja dash closing straight into opponent for 3-hit flurry
+        const dashSpeed = Math.min(18.0, Math.max(10.5, distToOpp * 4.2));
+        f.vx = p < 0.68 && distToOpp > 1.15 ? dirToOpp * dashSpeed : f.vx * Math.pow(0.04, dt);
+      } else if (f.id === 'titan') {
+        // Earthquake Smash: heavy leap forward into massive ground shockwave slam
+        const hopSpeed = Math.min(8.5, Math.max(4.0, distToOpp * 2.2));
+        f.vx = p < 0.44 && distToOpp > 1.45 ? dirToOpp * hopSpeed : f.vx * Math.pow(0.02, dt);
+      } else if (f.id === 'nova') {
+        // Lightning Kick: airborne spinning advance chasing the opponent
+        const airSpeed = Math.min(14.0, Math.max(7.8, distToOpp * 3.2));
+        f.vx = p < 0.72 && distToOpp > 1.25 ? dirToOpp * airSpeed : f.vx * Math.pow(0.08, dt);
+      }
+    }
+    // PHASE 5: RECOVERY & ENERGY RESET
+    else if (t < f.specialDuration) {
+      if (f.specialPhase !== 'recovery') {
+        f.specialPhase = 'recovery';
+        f.energy = 0;
+        f.energyReady = false;
+      }
+      f.vx *= Math.pow(0.04, dt);
+    } else {
+      f.activeAttack = null;
+      f.specialPhase = 'none';
+      f.specialTimer = 0;
+      f.attackHitApplied = false;
+      f.specialHitsApplied = 0;
+      f.energy = 0;
+      f.energyReady = false;
+      f.state = f.y > 0.01 ? 'jump' : 'idle';
+      f.stateTime = 0;
+    }
+
+    this.applyGravityAndBounds(f, dt, events);
+  }
+
+  private startAttack(f: FighterState, attack: AttackType, slot: 1 | 2): void {
     const data = ATTACK_DATA[attack];
+    const chainTimer = slot === 1 ? this.p1ComboChainTimer : this.p2ComboChainTimer;
+    if (chainTimer > 0 && (attack === 'punch' || attack === 'kick')) {
+      f.attackVariant = (f.attackVariant + 1) % 3;
+    } else if (attack === 'punch' || attack === 'kick') {
+      f.attackVariant = 0;
+    } else {
+      f.attackVariant = 0;
+    }
+    if (slot === 1) this.p1ComboChainTimer = 1.05;
+    else this.p2ComboChainTimer = 1.05;
+
     f.activeAttack = attack;
     f.attackHitApplied = false;
     f.state = attack;
     f.stateTime = 0;
-    f.attackCooldown = data.startup + data.active + data.recovery * 0.65;
+    f.attackCooldown = data.startup + data.active + data.recovery * 0.62;
   }
 
   private checkAttackHit(
@@ -425,67 +729,138 @@ export class CombatEngine {
     attackerSlot: 1 | 2,
     events: CombatEvent[],
   ): void {
-    if (!attacker.activeAttack || attacker.attackHitApplied || defender.health <= 0) return;
+    if (!attacker.activeAttack || defender.health <= 0) return;
 
+    // Special Attack multi-hit / exact phase hitbox timing
+    if (attacker.activeAttack === 'special') {
+      if (attacker.specialPhase !== 'attack') return;
+      const ult = FIGHTER_ULTIMATES[attacker.id];
+      const tStart = ult.prepDuration + ult.chargeDuration + ult.burstDuration;
+      const atkProgress = (attacker.specialTimer - tStart) / ult.attackDuration;
+
+      // Exact hit trigger windows per unique fighter ultimate (generous window so hits connect cleanly!)
+      let shouldHit = false;
+      if (ult.hitCount === 1) {
+        const triggerP = attacker.id === 'titan' ? 0.48 : 0.32;
+        shouldHit = attacker.specialHitsApplied === 0 && atkProgress >= triggerP;
+      } else if (ult.hitCount === 2) {
+        // Nova Lightning Kick: 2 rapid aerial strikes
+        shouldHit =
+          (attacker.specialHitsApplied === 0 && atkProgress >= 0.25) ||
+          (attacker.specialHitsApplied === 1 && atkProgress >= 0.56);
+      } else {
+        // Shadow Dash: 3 rapid ninja strikes + spinning kick finish
+        shouldHit =
+          (attacker.specialHitsApplied === 0 && atkProgress >= 0.2) ||
+          (attacker.specialHitsApplied === 1 && atkProgress >= 0.42) ||
+          (attacker.specialHitsApplied === 2 && atkProgress >= 0.66);
+      }
+
+      if (!shouldHit) return;
+
+      const dx = defender.x - attacker.x;
+      const dist = Math.abs(dx);
+      const effectiveRange = ult.range + (attacker.id === 'titan' ? 0.8 : 0.45);
+      const inFront = Math.sign(dx) === attacker.facing || dist < 1.65 || attacker.id === 'titan';
+      if (!inFront || dist > effectiveRange) return;
+
+      attacker.specialHitsApplied += 1;
+      const attackerSpec = FIGHTERS[attacker.id];
+      const defenderSpec = FIGHTERS[defender.id];
+      const perHitRaw = (ult.totalDamage / ult.hitCount) * attackerSpec.damageMultiplier * (1 - defenderSpec.defenseReduction);
+      const finalDmg = Math.max(4, Math.round(perHitRaw));
+      const isFinalHit = attacker.specialHitsApplied >= ult.hitCount;
+
+      defender.health = Math.max(0, defender.health - finalDmg);
+      defender.damageFlash = 1;
+      defender.vx = attacker.facing * (isFinalHit ? ult.knockback : ult.knockback * 0.25);
+      defender.hitstun = isFinalHit ? 0.66 : 0.38;
+      defender.activeAttack = null;
+      defender.specialPhase = 'none';
+
+      attacker.comboCount += 1;
+      attacker.comboTimer = 2.4;
+      attacker.lastDamageDealt = finalDmg;
+      if (attackerSlot === 1) this.practiceDamageTotal += finalDmg;
+
+      this.hitstopTimer = isFinalHit ? 0.085 : 0.032;
+      this.lastHitText = isFinalHit
+        ? `${ult.name}! ${attacker.comboCount >= 2 ? `${attacker.comboCount} HIT COMBO` : `-${finalDmg}`}`
+        : `${attacker.comboCount} HIT COMBO! (-${finalDmg})`;
+      this.lastHitTimer = 1.4;
+
+      events.push({
+        type: 'hit',
+        x: (attacker.x + defender.x) / 2,
+        y: attacker.id === 'titan' ? 0.35 : defender.y + 1.25,
+        damage: finalDmg,
+        blocked: false,
+        attacker: attackerSlot,
+        fighterId: attacker.id,
+        attackType: 'special',
+        combo: attacker.comboCount,
+      });
+      return;
+    }
+
+    // Standard attacks
+    if (attacker.attackHitApplied) return;
     const data = ATTACK_DATA[attacker.activeAttack];
     if (attacker.stateTime < data.startup || attacker.stateTime > data.startup + data.active) {
       return;
     }
 
     const dx = defender.x - attacker.x;
-    const inFront = Math.sign(dx) === attacker.facing || Math.abs(dx) < 0.8;
+    const inFront = Math.sign(dx) === attacker.facing || Math.abs(dx) < 0.85;
     const dist = Math.abs(dx);
     const dy = Math.abs(defender.y - attacker.y);
 
-    if (!inFront || dist > data.range || dy > 1.75) return;
+    if (!inFront || dist > data.range || dy > 1.8) return;
 
     attacker.attackHitApplied = true;
     const attackerSpec = FIGHTERS[attacker.id];
     const defenderSpec = FIGHTERS[defender.id];
 
-    const isBlocked =
-      defender.state === 'block' &&
-      defender.y <= 0.05 &&
-      attacker.activeAttack !== 'special';
+    const defenderHasSuperArmor =
+      defender.activeAttack === 'special' &&
+      defender.specialPhase !== 'none' &&
+      defender.specialPhase !== 'recovery';
+
+    const isBlocked = defender.state === 'block' && defender.y <= 0.05;
 
     let dmg = data.baseDamage * attackerSpec.damageMultiplier * (1 - defenderSpec.defenseReduction);
-    if (isBlocked) {
+    if (isBlocked || defenderHasSuperArmor) {
       dmg *= BLOCK_DAMAGE_FACTOR;
     }
     const finalDmg = Math.max(1, Math.round(dmg));
 
     defender.health = Math.max(0, defender.health - finalDmg);
     defender.damageFlash = 1;
-    defender.vx = attacker.facing * (isBlocked ? data.knockback * 0.4 : data.knockback);
-    defender.hitstun = isBlocked ? data.hitstun * 0.4 : data.hitstun;
-    defender.activeAttack = null;
+    if (!defenderHasSuperArmor) {
+      defender.vx = attacker.facing * (isBlocked ? data.knockback * 0.4 : data.knockback);
+      defender.hitstun = isBlocked ? data.hitstun * 0.4 : data.hitstun;
+      defender.activeAttack = null;
+      defender.specialPhase = 'none';
+    }
 
     if (!isBlocked) {
       attacker.comboCount += 1;
-      attacker.comboTimer = 2.0;
+      attacker.comboTimer = 2.15;
       attacker.lastDamageDealt = finalDmg;
-      attacker.energy = Math.min(MAX_ENERGY, attacker.energy + data.energyGain);
-      defender.energy = Math.min(MAX_ENERGY, defender.energy + data.energyGain * 0.45);
+      this.addEnergy(attacker, data.energyGain, attackerSlot, events);
+      this.addEnergy(defender, data.energyGain * 0.42, attackerSlot === 1 ? 2 : 1, events);
       if (attackerSlot === 1) {
         this.practiceDamageTotal += finalDmg;
       }
-      if (
-        attacker.activeAttack === 'heavy_punch' ||
-        attacker.activeAttack === 'heavy_kick' ||
-        attacker.activeAttack === 'special'
-      ) {
-        this.hitstopTimer = attacker.activeAttack === 'special' ? 0.075 : 0.045;
+      if (attacker.activeAttack === 'heavy_punch' || attacker.activeAttack === 'heavy_kick') {
+        this.hitstopTimer = 0.048;
       }
       this.lastHitText =
-        attacker.comboCount >= 2
-          ? `${attacker.comboCount} HIT COMBO! (-${finalDmg})`
-          : attacker.activeAttack === 'special'
-            ? `SPECIAL HIT (-${finalDmg})`
-            : `-${finalDmg} HP`;
+        attacker.comboCount >= 2 ? `${attacker.comboCount} HIT COMBO! (-${finalDmg})` : `-${finalDmg} HP`;
       this.lastHitTimer = 1.15;
     } else {
-      attacker.energy = Math.min(MAX_ENERGY, attacker.energy + 4);
-      defender.energy = Math.min(MAX_ENERGY, defender.energy + 8);
+      this.addEnergy(attacker, 6, attackerSlot, events);
+      this.addEnergy(defender, 10, attackerSlot === 1 ? 2 : 1, events);
       this.lastHitText = `BLOCKED (-${finalDmg})`;
       this.lastHitTimer = 0.7;
     }
@@ -497,6 +872,7 @@ export class CombatEngine {
       damage: finalDmg,
       blocked: isBlocked,
       attacker: attackerSlot,
+      fighterId: attacker.id,
       attackType: attacker.activeAttack,
       combo: attacker.comboCount,
     });
@@ -580,16 +956,14 @@ export class CombatEngine {
     }
 
     if (dist > 2.3) {
-      // Approach player (hard AI rushes faster)
       out.moveX = toward * (diff === 'hard' ? 1 : 0.8);
       if (diff !== 'easy' && Math.random() < 0.08) out.jump = true;
-      if (diff === 'hard' && this.p2.energy >= 50 && dist < 3.0 && Math.random() < 0.35) {
+      if (diff === 'hard' && this.p2.energy >= MAX_ENERGY && dist < 3.6 && Math.random() < 0.4) {
         out.special = true;
       }
     } else {
-      // In combat range
       const r = Math.random();
-      if (this.p2.energy >= 50 && r < (diff === 'hard' ? 0.28 : diff === 'medium' ? 0.14 : 0.05)) {
+      if (this.p2.energy >= MAX_ENERGY && r < (diff === 'hard' ? 0.34 : diff === 'medium' ? 0.18 : 0.08)) {
         out.special = true;
       } else if (r < 0.32) {
         out.punch = true;
@@ -602,7 +976,7 @@ export class CombatEngine {
       } else if (r < 0.88) {
         out.block = true;
       } else {
-        out.moveX = -toward * 0.75; // tactical backstep
+        out.moveX = -toward * 0.75;
       }
     }
 
@@ -624,6 +998,8 @@ export class CombatEngine {
       mode: this.config.mode,
       lastHitText: this.lastHitText,
       practiceDamageTotal: this.practiceDamageTotal,
+      burstFlashColor: this.burstFlashColor,
+      activeUltimateBanner: this.activeUltimateBanner ? { ...this.activeUltimateBanner } : null,
     };
   }
 
@@ -638,5 +1014,7 @@ export class CombatEngine {
     this.statusBanner = snap.statusBanner;
     this.lastHitText = snap.lastHitText;
     this.practiceDamageTotal = snap.practiceDamageTotal;
+    this.burstFlashColor = snap.burstFlashColor;
+    this.activeUltimateBanner = snap.activeUltimateBanner ? { ...snap.activeUltimateBanner } : null;
   }
 }

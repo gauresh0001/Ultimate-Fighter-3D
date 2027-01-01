@@ -16,6 +16,7 @@ interface PlayerSlot {
   ws: WebSocket;
   role: 'host' | 'guest';
   fighterId: FighterId;
+  playerName: string;
   ready: boolean;
   lastSeq: number;
   lastPingAt: number;
@@ -66,12 +67,14 @@ function serializeRoom(room: Room) {
     status: room.status,
     host: {
       fighterId: room.host.fighterId,
+      playerName: room.host.playerName,
       ready: room.host.ready,
       connected: room.host.ws.readyState === WebSocket.OPEN,
     },
     guest: room.guest
       ? {
           fighterId: room.guest.fighterId,
+          playerName: room.guest.playerName,
           ready: room.guest.ready,
           connected: room.guest.ws.readyState === WebSocket.OPEN,
         }
@@ -94,6 +97,15 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, lanIp: getLocalLanIp(), activeRooms: rooms.size });
+  });
+
+  app.get('/api/download-source', (_req, res) => {
+    const zipPath = path.resolve(__dirname, 'releases', 'ultimate-fighter-3d-v1.0.0-source.zip');
+    res.download(zipPath, 'ultimate-fighter-3d-v1.0.0-source.zip', (err) => {
+      if (err && !res.headersSent) {
+        res.status(404).json({ error: 'Source archive not found' });
+      }
+    });
   });
 
   app.get('/api/rooms/:code', (req, res) => {
@@ -138,6 +150,7 @@ async function startServer() {
         const code = generateRoomCode();
         const fighterId = isValidFighter(msg.fighterId) ? msg.fighterId : 'blaze';
         const arenaId = isValidArena(msg.arenaId) ? msg.arenaId : 'night_city';
+        const playerName = sanitizePlayerName(msg.playerName, 'PLAYER 1');
         const room: Room = {
           code,
           arenaId,
@@ -147,6 +160,7 @@ async function startServer() {
             ws,
             role: 'host',
             fighterId,
+            playerName,
             ready: false,
             lastSeq: 0,
             lastPingAt: Date.now(),
@@ -177,10 +191,12 @@ async function startServer() {
           room.disconnectTimer = null;
         }
         const fighterId = isValidFighter(msg.fighterId) ? msg.fighterId : 'shadow';
+        const playerName = sanitizePlayerName(msg.playerName, 'PLAYER 2');
         room.guest = {
           ws,
           role: 'guest',
           fighterId,
+          playerName,
           ready: false,
           lastSeq: 0,
           lastPingAt: Date.now(),
@@ -213,6 +229,15 @@ async function startServer() {
         return;
       }
 
+      if (type === 'lobby:name') {
+        selfSlot.playerName = sanitizePlayerName(
+          msg.playerName,
+          joinedRole === 'host' ? 'PLAYER 1' : 'PLAYER 2',
+        );
+        broadcastRoomState(room);
+        return;
+      }
+
       if (type === 'lobby:ready') {
         selfSlot.ready = Boolean(msg.ready);
         broadcastRoomState(room);
@@ -235,6 +260,8 @@ async function startServer() {
           type: 'match:started',
           hostFighter: room.host.fighterId,
           guestFighter: room.guest.fighterId,
+          hostName: room.host.playerName,
+          guestName: room.guest.playerName,
           arenaId: room.arenaId,
           serverTime: Date.now(),
         };
@@ -368,6 +395,16 @@ function isValidFighter(value: unknown): value is FighterId {
 
 function isValidArena(value: unknown): value is ArenaId {
   return value === 'night_city' || value === 'temple';
+}
+
+function sanitizePlayerName(raw: unknown, fallback: string): string {
+  const cleaned = String(raw ?? '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[^A-Za-z0-9 _-]/g, '')
+    .slice(0, 16)
+    .trim();
+  return cleaned.length > 0 ? cleaned : fallback;
 }
 
 startServer().catch((err) => {

@@ -11,8 +11,11 @@ import {
   NetworkRoomState,
 } from '../game/types';
 
+import { PencilIcon } from './CombatIcons';
+
 interface MultiplayerScreenProps {
   mode: 'hub' | 'lobby';
+  playerName: string;
   room: NetworkRoomState | null;
   role: 'host' | 'guest' | null;
   status: 'connecting' | 'connected' | 'disconnected' | 'error';
@@ -20,6 +23,7 @@ interface MultiplayerScreenProps {
   errorMessage: string | null;
   defaultFighter: FighterId;
   defaultArena: ArenaId;
+  onEditPlayerName: () => void;
   onCreateRoom: () => void;
   onJoinRoom: (code: string) => void;
   onSelectFighter: (id: FighterId, arenaId?: ArenaId) => void;
@@ -32,12 +36,14 @@ interface MultiplayerScreenProps {
 
 export function MultiplayerScreen({
   mode,
+  playerName,
   room,
   role,
   status,
   latencyMs,
   errorMessage,
   defaultArena,
+  onEditPlayerName,
   onCreateRoom,
   onJoinRoom,
   onSelectFighter,
@@ -111,8 +117,24 @@ export function MultiplayerScreen({
                   <div className="font-display text-xs tracking-widest text-rose-400 font-bold uppercase">
                     Player 1 — Host {isHost ? '(You)' : ''}
                   </div>
-                  <div className="font-display text-2xl font-bold text-white mt-0.5">
-                    {hostSpec.name}
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <span className="font-display text-xl font-bold text-amber-300 uppercase truncate max-w-[190px]">
+                      {room.host.playerName || 'PLAYER 1'}
+                    </span>
+                    {isHost && (
+                      <button
+                        type="button"
+                        onClick={onEditPlayerName}
+                        title="Edit Player Name"
+                        aria-label="Edit Player Name"
+                        className="p-1 rounded border border-white/15 bg-white/10 text-amber-300 hover:border-amber-400 cursor-pointer"
+                      >
+                        <PencilIcon size={11} />
+                      </button>
+                    )}
+                  </div>
+                  <div className="text-xs font-mono text-white/85 uppercase tracking-wider">
+                    Fighter: {hostSpec.name}
                   </div>
                 </div>
                 <span
@@ -191,8 +213,24 @@ export function MultiplayerScreen({
                       <div className="font-display text-xs tracking-widest text-sky-400 font-bold uppercase">
                         Player 2 — Guest {!isHost ? '(You)' : ''}
                       </div>
-                      <div className="font-display text-2xl font-bold text-white mt-0.5">
-                        {guestSpec.name}
+                      <div className="flex items-center gap-2 mt-0.5">
+                        <span className="font-display text-xl font-bold text-sky-200 uppercase truncate max-w-[190px]">
+                          {room.guest.playerName || 'PLAYER 2'}
+                        </span>
+                        {!isHost && (
+                          <button
+                            type="button"
+                            onClick={onEditPlayerName}
+                            title="Edit Player Name"
+                            aria-label="Edit Player Name"
+                            className="p-1 rounded border border-white/15 bg-white/10 text-sky-300 hover:border-sky-400 cursor-pointer"
+                          >
+                            <PencilIcon size={11} />
+                          </button>
+                        )}
+                      </div>
+                      <div className="text-xs font-mono text-white/85 uppercase tracking-wider">
+                        Fighter: {guestSpec.name}
                       </div>
                     </div>
                     <span
@@ -314,8 +352,21 @@ export function MultiplayerScreen({
         <h2 className="font-display text-xl md:text-2xl font-bold italic tracking-wider text-white uppercase">
           Multiplayer Lobby
         </h2>
-        <div className="text-xs font-mono text-slate-400">
-          {defaultArena === 'night_city' ? 'Night City' : 'Temple'}
+        <div className="flex items-center gap-2 text-xs font-mono text-amber-300">
+          <span className="uppercase tracking-wider truncate max-w-[140px]">{playerName}</span>
+          <button
+            type="button"
+            onClick={onEditPlayerName}
+            title="Edit Player Name"
+            aria-label="Edit Player Name"
+            className="p-1 rounded border border-white/15 bg-black/50 text-amber-300 hover:border-amber-400 cursor-pointer"
+          >
+            <PencilIcon size={11} />
+          </button>
+          <span aria-hidden="true" className="text-slate-600">·</span>
+          <span className="text-slate-400">
+            {defaultArena === 'night_city' ? 'Night City' : 'Temple'}
+          </span>
         </div>
       </div>
 

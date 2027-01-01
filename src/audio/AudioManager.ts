@@ -145,6 +145,52 @@ export class AudioManager {
     this.tone(240, 0.25, 'sawtooth', 0.22, this.sfxGain, now, 620);
   }
 
+  public playEnergyReady(): void {
+    this.unlock();
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    this.tone(523.25, 0.14, 'triangle', 0.2, this.sfxGain, now, 659.25);
+    this.tone(783.99, 0.24, 'sine', 0.22, this.sfxGain, now + 0.08, 1046.5);
+  }
+
+  public playSpecialCharge(): void {
+    this.unlock();
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    this.tone(140, 0.36, 'sawtooth', 0.24, this.sfxGain, now, 720);
+    this.tone(220, 0.36, 'sine', 0.2, this.sfxGain, now, 880);
+  }
+
+  public playSpecialBurst(): void {
+    this.unlock();
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    this.tone(160, 0.45, 'sine', 0.6, this.sfxGain, now, 34);
+    this.tone(320, 0.3, 'sawtooth', 0.34, this.sfxGain, now, 64);
+    this.noiseBurst(0.32, 1600, 0.42, this.sfxGain, now);
+  }
+
+  public playUltimateMove(fighterId: string): void {
+    this.unlock();
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    if (fighterId === 'blaze') {
+      this.noiseBurst(0.42, 950, 0.44, this.sfxGain, now);
+      this.tone(200, 0.38, 'sawtooth', 0.32, this.sfxGain, now, 58);
+    } else if (fighterId === 'shadow') {
+      this.noiseBurst(0.14, 2900, 0.32, this.sfxGain, now);
+      this.noiseBurst(0.14, 3200, 0.32, this.sfxGain, now + 0.14);
+      this.tone(720, 0.2, 'triangle', 0.24, this.sfxGain, now + 0.28, 180);
+    } else if (fighterId === 'titan') {
+      this.tone(110, 0.65, 'sine', 0.68, this.sfxGain, now, 28);
+      this.noiseBurst(0.48, 520, 0.48, this.sfxGain, now);
+    } else {
+      // nova lightning crackle
+      this.tone(880, 0.22, 'sawtooth', 0.24, this.sfxGain, now, 220);
+      this.noiseBurst(0.28, 3800, 0.36, this.sfxGain, now + 0.05);
+    }
+  }
+
   public playCountdown(val: number): void {
     this.unlock();
     if (!this.ctx || !this.sfxGain) return;

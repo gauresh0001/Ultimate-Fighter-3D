@@ -180,11 +180,93 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .studio-light-sweep,
-  .logo-sweep-bar,
-  .studio-spark {
-    animation: none;
+/* Special Ability, Combo, Burst Flash & Ultimate Banner animations */
+.special-ready-pulse {
+  animation: ufSpecialPulse 1.15s ease-in-out infinite;
+}
+
+.energy-shimmer {
+  background-size: 200% 100%;
+  animation: ufEnergyShimmer 1.6s linear infinite;
+}
+
+.combo-pop {
+  animation: ufComboPop 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.burst-flash {
+  animation: ufBurstFlash 360ms ease-out forwards;
+}
+
+.ultimate-banner-in {
+  animation: ufUltimateBanner 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes ufSpecialPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 18px var(--aura-glow, #fbbf24), inset 0 2px 4px rgba(255, 255, 255, 0.5);
+  }
+  50% {
+    transform: scale(1.06);
+    box-shadow: 0 0 32px var(--aura-glow, #fbbf24), 0 0 12px #fef08a, inset 0 2px 6px rgba(255, 255, 255, 0.72);
   }
 }
 
+@keyframes ufEnergyShimmer {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+@keyframes ufComboPop {
+  0% {
+    transform: scale(0.75) translateY(8px);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.08) translateY(0);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes ufBurstFlash {
+  0% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes ufUltimateBanner {
+  0% {
+    transform: scale(0.84) translateY(10px);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-light-sweep,
+  .logo-sweep-bar,
+  .studio-spark,
+  .special-ready-pulse,
+  .energy-shimmer,
+  .combo-pop,
+  .burst-flash,
+  .ultimate-banner-in {
+    animation: none;
+  }
+}

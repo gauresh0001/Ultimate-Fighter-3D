@@ -37,6 +37,7 @@ class LanGuestClient {
         hostIp: String,
         roomCode: String,
         gamePort: Int = 45454,
+        onConnected: () -> Unit = {},
         onState: (String) -> Unit,
         onError: (String) -> Unit,
         onDisconnect: () -> Unit,
@@ -60,6 +61,7 @@ class LanGuestClient {
 
                 socket = sock
                 writer = out
+                onConnected()
                 while (isActive) {
                     val line = reader.readLine() ?: break
                     if (line.startsWith("STATE:")) {
@@ -83,6 +85,17 @@ class LanGuestClient {
             try {
                 writer?.apply {
                     write("INPUT:$id:$inputJson\n")
+                    flush()
+                }
+            } catch (_: IOException) {}
+        }
+    }
+
+    fun sendName(playerName: String) {
+        scope.launch {
+            try {
+                writer?.apply {
+                    write("NAME:$playerName\n")
                     flush()
                 }
             } catch (_: IOException) {}

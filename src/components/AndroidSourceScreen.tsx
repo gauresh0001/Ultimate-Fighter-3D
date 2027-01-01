@@ -64,6 +64,15 @@ export function AndroidSourceScreen({ onBack }: AndroidSourceScreenProps) {
 
         <div className="flex items-center gap-2 shrink-0">
           <a
+            href="/api/download-source"
+            download="ultimate-fighter-3d-v1.0.0-source.zip"
+            onClick={() => audioManager.playMenuSelect()}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded border border-sky-400/50 bg-sky-600/20 hover:bg-sky-600/35 text-xs text-sky-300 cursor-pointer whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Source (.zip)
+          </a>
+          <a
             href="/android-icon-pack/ultimate-fighter-3d-android-icons.zip"
             download="ultimate-fighter-3d-android-icons.zip"
             onClick={() => audioManager.playMenuSelect()}
@@ -222,7 +231,15 @@ export function AndroidSourceScreen({ onBack }: AndroidSourceScreenProps) {
             </div>
 
             <p className="text-[11px] text-slate-400 leading-relaxed">
-              This workspace runs the live web preview and cannot invoke Gradle to build or install an Android APK. Download <span className="text-emerald-300 font-mono">Icon Pack (.zip)</span> above and extract <span className="font-mono text-slate-200">app/src/main/res/</span> directly into your Android Studio project to replace default launcher icons.
+              This workspace runs the web preview without Java, Gradle, or the Android SDK, so it cannot compile an APK file directly inside project files. Use <span className="text-sky-300 font-mono">Source (.zip)</span> above for the complete updated web + native Android project, or push changes to GitHub to build and download <span className="text-amber-300 font-mono">UltimateFighter3D-debug-apk</span> from{' '}
+              <a
+                href="https://github.com/gauresh0001/Ultimate-Fighter-3D/actions/workflows/build-android-apk.yml"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-amber-300 underline hover:text-amber-200"
+              >
+                GitHub Actions
+              </a>.
             </p>
           </div>
         ) : (
